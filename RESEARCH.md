@@ -8,6 +8,7 @@ A "bad world" is one where the useful parts of the map are too far apart:
 
 - **Whole-map donut.** The overworld forms one big ring around an impassable middle. Players base on one half and have to walk around to reach the other half. Boats help across small gaps, but rowing the whole radius is not a fix.
 - **Dead filler.** Interesting biomes sit far from each other, and the land between them is plain grass or forest with no landmarks.
+- **Ocean setpieces in the far corners.** Moon Quay, Pearl's island, the Giant Whirlpool and Frostjaw's ice arena can end up at the map's edge, a long boat trip from the mainland. They should sit a short trip off the mainland coast.
 
 The goal: every world has a few hot spots where several useful biomes, setpieces or ocean features sit close together, so most base spots have something worth having nearby.
 
@@ -31,7 +32,56 @@ These take effect only when a world is generated; existing saves keep their layo
 - **Caves: keep `loop` at vanilla.** Caves run edge to edge by design, and the Lazy Explorer covers the distance once players reach the Ruins.
 - **Caves: more basic resources.** One step up, `default` to `often`, for `grass`, `sapling`, `trees`, `mushtree`, `flower_cave` and `berrybush`. `often` multiplies those prefabs' world-gen spawn amount by 1.5 (`MULTIPLY` in `map/forest_map.lua`). Each setting covers a prefab group (`TRANSLATE_TO_PREFABS`): `grass` includes grass gekkos, `sapling` includes twiggy trees and loose twigs, `trees` is evergreens, sparse evergreens, birchnut and marsh trees, `mushtree` is all mushroom trees including moon ones, `flower_cave` is the single, double and triple light flowers.
 
-Not checked yet: whether other world-gen mods override `loop` or add their own blanks.
+Uncompromising Mode (2039181790) doesn't set `loop` or add blanks (checked in its `modworldgenmain.lua`, December 2026). Other world-gen mods not checked.
+
+## Ocean setpieces near the mainland
+
+Read from the live dedicated server's `scripts.zip` (build 765779, December 2026). The mirror above is older: it predates the Giant Whirlpool and the small Moon Quay.
+
+### Where vanilla puts them
+
+Moon Quay, Pearl's island and the Giant Whirlpool are placed at world generation, in the same call:
+
+- `map/rooms/forest/terrain_ocean.lua`: the `OceanRough` room lists them in `countstaticlayouts`: `HermitcrabIsland` 1, `MonkeyIsland` 1 when `WorldSim:GetWorldSize() >= 425` (default and huge worlds), `MonkeyIslandSmall` 1 below that (medium and small worlds, if the final tile map keeps the requested side; `WorldSim:ConvertToTileMap` runs in between and I haven't checked a generated world), `OceanWhirlBigPortal` 1. The same room's `required_prefabs` lists `hermithouse_construction1`, `monkeyqueen` and `oceanwhirlbigportal`, so a generation that fails to place any of them panics and returns `nil` (`map/forest_map.lua`, the required prefab check near the end of `Generate`).
+- `map/forest_map.lua`: after the land is final, `Ocean_ConvertImpassibleToWater` turns the void into ocean tiles, then `PopulateOcean` runs each ocean room in order (`OceanCoastalShore`, `OceanCoastal`, `OceanSwell`, `OceanRough`, `OceanHazardous`). For a room with `countstaticlayouts`, `PopulateWaterType` calls the global `Ocean_PlaceSetPieces(set_pieces, add_fn, obj_layout, populating_tile, ...)` with `populating_tile = WORLD_TILES.OCEAN_ROUGH`.
+- `map/ocean_gen.lua`: `Ocean_PlaceSetPieces` shuffles the pieces and places each with `PlaceOceanLayout`, which calls `findLayoutPositions(size, OCEAN_WATERFALL_MAX_DIST + 2, OCEAN_ROUGH, 1, min_dist)`. That scans rows from a random start tile and takes the first square where every tile (the layout plus `min_dist_from_land` around it) is unreserved `OCEAN_ROUGH`. It stays 16 tiles off the map border (`OCEAN_WATERFALL_MAX_DIST` is 14). Distance to land is never scored.
+- Rough ocean is what's left after the blend in `Ocean_ConvertImpassibleToWater`: tiles that aren't near land, aren't in a noise swell patch (`do_noise` turns open void into swell where its noise passes 0.55), and aren't ship graveyard. On a square map the biggest rough areas are the corners and edges. Nothing pulls the pieces toward land, so a corner is a likely outcome.
+- How far out rough starts: `do_groundfill` paints coastal tiles 1, 9, 17 and 25 tiles off the coast (`fillOffset` 8, `fillDepth` 4), and the blur (`sigma` 3, threshold 0.05) keeps swell beyond that. A one-dimensional model of the blur puts the first rough tile about 29 tiles off a straight coast. The blur itself is C++, so this is an estimate until measured on a generated world.
+- Footprints: `GetLayoutSize` is the layout's tile side, and the checked square adds `min_dist_from_land` on each side. Moon Quay is 36 tiles (46 checked, margin 5 from the default in `map/ocean_gen_config.lua`), the small Moon Quay 27 (37), Pearl's island 20 (20, margin 0 in `map/layouts.lua`), the Giant Whirlpool 10 (20, margin 5 in `map/layouts.lua`). Crab King is the `OceanSwell` room's piece, so it already sits closer in.
+- Each of the three adds a topology node (`add_topology`, room ids `StaticLayoutIsland:HermitcrabIsland`, `StaticLayoutIsland:MonkeyIsland`, `StaticLayoutIsland:OceanWhirlBigPortal`). `Ocean_PlaceSetPieces` returns the number tried, not the number placed, but the topology's `ids` list grows by one per placed piece, which is how a wrapper can tell.
+
+Frostjaw is different: `components/sharkboimanager.lua` builds the ice arena while the world runs, not at generation.
+
+- On `worldmapsetsize`, and again each time an arena's cooldown ends (`TUNING.SHARKBOI_ARENA_COOLDOWN_DAYS`, 20 days, counted from when the last Frostjaw entity is removed, which is probably when he leaves after trading rather than when the fight ends), `FindAndPlaceOceanArenaOverTime` asks `Map:GetGoodOceanArenaPoints()` (`components/map.lua`). Those come from a grid scan every 50 tiles: a point counts when a 13 by 13 tile square around it is all ocean, no player is within 35 units, and nothing tagged as a structure or blocker is near. The cache stops at 50 to 100 points.
+- If that first `TryToPlaceOceanArena` call finds no point, nothing calls it again until the next load (no arena means no cooldown, so no relocation either). Vanilla has the same gap.
+- `TryToPlaceOceanArena` sorts the points with `self.SortByOceanDepth_DeepestFirst`: deepest tile first (`TUNING.ANCHOR_DEPTH_TIMES`, hazardous 10, rough 8, swell 6, coastal 2), then closest to the map center. So the arena goes to the ship graveyard if any grid point lands in one, else to the rough point nearest the center. Rough means far from land again.
+- Both the sort and `self.CustomAllowTest_OceanArena` (which always returns `true`) are fields on the component, so `AddComponentPostInit("sharkboimanager", ...)` can replace them without touching vanilla files.
+- Because it runs live, a fix applies to existing saves too: at the next relocation, or right away when no arena exists yet. An arena that already exists stays until its cooldown ends.
+
+Uncompromising Mode (2039181790) touches the `OceanSwell` and `OceanRough` rooms only through `countprefabs` (siren setpieces) and `distributeprefabs`. It doesn't change `countstaticlayouts`, `Ocean_PlaceSetPieces` or `sharkboimanager`, and it doesn't set `loop`.
+
+### Plan: place them near the mainland
+
+This part doesn't need rerolls. It's cheap and runs inside the one generation.
+
+World generation (Moon Quay, Pearl, Giant Whirlpool):
+
+1. In `modworldgenmain.lua`, wrap `GLOBAL.Ocean_PlaceSetPieces`. When `populating_tile` is `OCEAN_ROUGH`, copy `set_pieces` (it's the room's own table, reused if `Generate` retries), take the target pieces out of the copy, and pass the rest to the original. `forest_map` is required before mods load (`worldgen_main.lua`), and both callers look the global up at call time, so the wrap takes effect.
+2. Find the mainland: the largest 4-connected group of land tiles (`IsLandTile(WorldSim:GetTile(x, y))`). Lunar Island and other islands don't count. Then an 8-connected (chessboard) breadth-first distance from the mainland over every tile, so a square's corners aren't counted as farther than its edges. About 160,000 tiles on a medium map, once per generation.
+3. Evaluate each target's vanilla count (`MonkeyIsland` and `MonkeyIslandSmall` are both keys, with count functions that return 1 or 0 by world size). Skip zeros; never pass a literal 1.
+4. Place each remaining piece with the original `Ocean_PlaceSetPieces({[name] = count}, ...)`, but first call `Ocean_SetWorldForOceanGen(proxy)`. Every tile read, reservation and node-id write in that path goes through the `world` that function sets, and the same object goes into `ReserveAndPlaceLayout`. The proxy forwards every method to `WorldSim`, except `IsTileReserved`, which also reports `true` for tiles farther than D from the mainland. Its `__index` must return `nil` for methods `WorldSim` lacks (`object_layout.lua` tests `world.MakeSafeFromDisconnect` for truthiness). Restore `WorldSim` afterwards.
+5. D bounds the far edge of the checked square, not the near edge, because every tile of the square has to pass. So D per piece is: the nearest unreserved rough tile's distance from the mainland (read off the distance map, not guessed) + the checked square's side + slack. With rough starting about 29 tiles out, that's about 75 for Moon Quay, 66 for the small one and 49 for Pearl and the Whirlpool. Widen the slack in steps until the piece lands; detect landing by the topology `ids` count. A failed try changes nothing (`PlaceOceanLayout` reserves and writes only after it finds a spot). If the widest band fails, place it the vanilla way, never fail generation over it. The required prefab check would panic otherwise.
+6. Log each piece's final distance to the mainland.
+
+Frostjaw: in `AddComponentPostInit("sharkboimanager", ...)`, replace `SortByOceanDepth_DeepestFirst` with a sort by distance to the mainland coast, nearest first. The sort, `CustomAllowTest_OceanArena` and `TryToPlaceOceanArena` are all read through `self` at call time. The 50-tile grid is coarse (the nearest grid point can still be 25 or more tiles off), so better to also override `TryToPlaceOceanArena` with its own candidate points from a finer scan along the coast. It still has to pass `Map:CheckForBadThingsInOceanArena`, so the arena never lands on boats or structures. Near-coast points fail that check more often (players nearby), so the override has to reschedule itself on failure or fall back to the vanilla points.
+
+Open questions:
+
+- What D feels right in play. The nearest legal spot for Moon Quay is its whole width plus the rough band's start off the coast, so even the closest placement is a real boat trip, just not a corner one.
+- Closer than the rough band: the proxy could also report `OCEAN_SWELL` as `OCEAN_ROUGH` from `GetTile`, which lets a piece sit in the swell band (still `min_dist_from_land` off any land). Untested: `ReserveAndPlaceLayout` and the layout masks read tiles through the same proxy, so the lie has to stay inside the `findLayoutPositions` scan.
+- Should the pieces keep apart (each on a different stretch of coast) or cluster as a hot spot? The Giant Whirlpool swallows boats, so it shouldn't sit on the route to Moon Quay or Pearl.
+- Should Frostjaw also avoid the Giant Whirlpool and the other islands? `CheckForBadThingsInOceanArena` only looks for entities near the point, not islands.
+- One server option per piece, plus D, per the "every feature has a server option" rule.
 
 ## Plan: reject bad layouts
 
@@ -60,3 +110,4 @@ Open questions:
 Add dated entries: what the map looked like, where people based, what was too far, which seed or world if known.
 
 - 2026-12-09: Starting notes (the problem section above). No specific worlds recorded yet.
+- 2026-12-09: A medium world: Moon Quay sits alone in a map corner, far from the mainland. Prompted the ocean setpiece section.
