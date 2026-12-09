@@ -1,0 +1,7 @@
+# World Layout
+
+A Don't Starve Together server mod, in research. The goal is worlds where useful biomes and landmarks sit close together, so any base spot has something worth having nearby. It shouldn't produce a world-sized ring or long stretches of empty land.
+
+The plan is to keep vanilla world generation as it is and reject bad rolls. The mod scores each generated layout and rerolls the ones that score badly. No mod code exists yet.
+
+[RESEARCH.md](RESEARCH.md) has what the game scripts show, vanilla settings that already help, the reroll plan, open questions, and a log of observed worlds. Add to the log when you see a good or bad world.
