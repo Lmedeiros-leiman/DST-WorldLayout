@@ -438,6 +438,8 @@ local function plan_cost(placed)
     for _, p in ipairs(placed) do
         if p.failed then
             failed = failed + 1
+            -- a forest that found no square ends up apart too (vanilla places it)
+            if p.key == "waterlogged" then loose = loose + 1 end
         elseif p.key == "waterlogged" then
             if seed == nil then seed = p elseif p.how ~= "giant" then loose = loose + 1 end
         end
@@ -1077,8 +1079,8 @@ G.Ocean_ConvertImpassibleToWater = function(width, height, data, ...)
 end
 
 ---------------------------------------------------------------------------
--- Kelp in the giant forest: the turf that joins the forests has no trees on it. Its emptiest
--- spots get kelp patches.
+-- Kelp in the giant forest: the turf that joins the forests has no trees on it. The forest's
+-- emptiest spots (mostly that turf) get kelp patches.
 ---------------------------------------------------------------------------
 
 local KELP_CLEAR = 4      -- tiles from any Knobbly tree (and land)
@@ -1126,7 +1128,8 @@ local function kelp_forest(entitiesOut, width, height)
             if n == 0 then break end
             local x, y = cx + math.random(-2, 2), cy + math.random(-2, 2)
             local i = y * w + x
-            if (d[i] or 0) >= KELP_CLEAR - 1 and ws:GetTile(x, y) == WL and not ws:IsTileReserved(x, y) then
+            -- each plant clears trees by KELP_CLEAR too: a Great Tree's canopy reaches 7 tiles
+            if (d[i] or 0) >= KELP_CLEAR and ws:GetTile(x, y) == WL and not ws:IsTileReserved(x, y) then
                 G.PopulateWorld_AddEntity("bullkelp_plant", x, y, WL, entitiesOut, width, height, {}, nil, true)
                 n = n - 1
                 plants = plants + 1
