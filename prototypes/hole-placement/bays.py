@@ -15,13 +15,12 @@ MIN_LAND = 500  # land blobs smaller than this don't count (tiny islands)
 SEA = {"MoonQuay", "CrabKing", "Whirlpool"}
 KEEP = {"Whirlpool": (("MoonQuay", "Pearl"), 30)}
 # name, layout side(s), margin to land, colour; placed in this order
-PIECES = [("MoonQuay", 27, 5, (255, 40, 40)), ("Pearl", 20, 0, (255, 120, 200)),
-          ("CrabKing", 10, 8, (255, 230, 0)), ("Whirlpool", 10, 5, (255, 150, 0)),
-          ]
-# vanilla counts (3 Waterlogged, 8 salt ponds), alternating so both kinds reach the crossings
+PIECES = [("MoonQuay", (27,), 5, (255, 40, 40)), ("Pearl", (20,), 0, (255, 120, 200)),
+          ("CrabKing", (10,), 8, (255, 230, 0)), ("Whirlpool", (10,), 5, (255, 150, 0))]
+# vanilla counts (3 Waterlogged, 8 salt ponds); small ponds alternate with forests so both reach the crossings
 _W = ("Waterlogged", (30, 25, 20, 15), 5, (0, 255, 120))
 _S = lambda side: ("Salt", (side,), 5, (255, 255, 255))
-PIECES += [_W, _S(22), _W, _S(20), _W, _S(22), _S(20)] + [_S(14)] * 4
+PIECES += [_S(14), _W, _S(14), _W, _S(14), _W, _S(14), _S(20), _S(20), _S(22), _S(22)]
 CROSS = {"Waterlogged", "Salt"}  # these go on crossings between land masses when there is one
 CROSS_MIN = 0.12                 # mean crossing share a square needs to count as "in the way"
 CROSS_GAP = 10
@@ -117,7 +116,6 @@ def place(tag):
         return x, y, mean[y, x]
 
     for name, sides, margin, col in PIECES:
-        sides = sides if isinstance(sides, tuple) else (sides,)
         cand = free & outer if name in SEA else free.copy()
         if name in KEEP:
             others, dist = KEEP[name]
