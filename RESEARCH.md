@@ -169,7 +169,7 @@ The bay and crossing placement runs in the mod. It hooks three globals that `map
 
 1. **Prefill call.** Score the pre-ocean tile grid: land blobs of 500 tiles or more, void reachable from the border, and for 8 directions the first big land blob along the ray (one sweep per direction). Bay score: share of directions with land within 40 tiles. Crossing score: share of the 4 opposite pairs whose first hits are different land masses, rays up to 80 tiles. Plan a square for every piece (summed-area tables). Place the prefill pieces (Waterlogged forests, salt ponds) now, with the original `Ocean_PlaceSetPieces`, through a world proxy that reports every tile outside the planned square as reserved, and a layout loader that sets the layout's own `min_dist_from_land` to 0 (the planned square already carries the margin). Reserve the squares of the room pieces. Join forests side by side with waterlog turf. Hand vanilla the prefill counts minus what was placed; each count is read once.
 2. **After the ocean conversion.** Its ground fill writes `OCEAN_COASTAL` on an 8-tile lattice up to 25 tiles from every shore, over any non-land tile, so it punches holes in waterlog and brine turf. The mod saves that turf at the prefill call and writes it back here.
-3. **`PopulateOcean`.** Moon Quay, Pearl's island, Crab King and the Whirlpool come from the ocean rooms. The mod reads each room's count for them once, hands vanilla a copy of the room list with one of each planned piece taken out, runs vanilla, then places those pieces into their planned squares. Earlier room passes can drop kelp, driftwood, sea stacks and the like into those squares (vanilla puts these pieces on rough ocean, which those passes skip); the mod removes them first. A world whose rooms don't list a piece, such as the classic task set, gets none, as in vanilla. A piece that can't be placed in its square is placed the vanilla way.
+3. **`PopulateOcean`.** Moon Quay, Pearl's island, Crab King and the Whirlpool come from the ocean rooms. The mod reads each room's count for them once, places one of each planned piece into its square first, on ocean no room has populated yet, then runs vanilla with a copy of the room list that has those taken out. If a piece can't go into its square, vanilla's own placement runs right there, while the ocean is still empty. Afterwards the mod removes props the room passes dropped inside those squares (kelp, driftwood, sea stacks; their random spawns skip reservations). A world whose rooms don't list a piece, such as the classic task set, gets none, as in vanilla. Nothing is reserved in WorldSim for a room piece before its room is read (WorldSim can't undo a reservation); the vanilla remainder of the prefill call is kept out of those squares through a proxy instead.
 
 Waterlogged forests stay `Waterlogged1`, the vanilla prefill layout with 3 Great Tree Trunks each; `Waterlogged2` to `4` have fewer.
 
@@ -178,7 +178,8 @@ Vanilla quirks it has to work around:
 - `findLayoutPositions` skips `size + 1` tiles past a square whose right-hand corners fail. With a single legal position the scan can jump over it, so each piece gets 2 tiles of slack around its square, and the plan adds them to the margin.
 - The same scan walks x modulo the usable width. A jump across the wrap lands at the left edge plus the overflow, so a square must start at least its own width plus the slack right of the left edge (x 16). y steps one row at a time.
 - `ReserveAndPlaceLayout` writes tiles at `position + column`, one tile past the square `PlaceOceanLayout` reserves. The plan adds 1 more tile to every margin, and forests joining the giant one keep 3 tiles between cores.
-- The Waterlogged layouts ring their turf with coastal tiles of their own, so the forest bridge also repaints those inside each forest's square.
+- The Waterlogged layouts ring their turf with coastal tiles of their own, so the forest bridge also repaints those inside each forest's square. Outside the squares it stays 4 tiles off land.
+- The turf restore also undoes the blend's erosion at the outer edge of waterlog and brine turf, not only the ground-fill holes, so those edges keep the layout's shape. Cosmetic.
 - `modworldgenmain.lua` also runs in the main sim, where `Ocean_PlaceSetPieces` doesn't exist; the file returns early there. The mod environment has no `next` or `rawget`; use `GLOBAL`.
 
 Analysis and placement take 4 to 7 seconds per generation attempt on a laptop (x86, native).
@@ -187,10 +188,10 @@ Analysis and placement take 4 to 7 seconds per generation attempt on a laptop (x
 
 Local dedicated server, build 765779, `world_size = "medium"`, `loop = "never"`, [test/](test) scripts; `check.py` asserts one each of `monkeyqueen`, `hermithouse_construction1`, `oceanwhirlbigportal` and `crabking_spawner`, 9 `watertree_pillar`, and docks 12 tiles or more from land.
 
-- 15 worlds after the round-1 review fixes (6 of them with Uncompromising Mode): all pass. Docks 14 to 18 tiles from land that existed before placement, Moon Quay's queen 25 to 30, Pearl's house 19 to 24, Crab King 15 to 18.
-- Giant forest, last 6 worlds: one waterlog area of 1,800 to 2,860 tiles in all of them; in 2 the third forest found no room alongside and stands apart (480 tiles).
+- 9 worlds after the round-2 fixes (3 with Uncompromising Mode): all pass. Docks 15 to 18 tiles from land that existed before placement, Moon Quay's queen 25 to 31, Pearl's house 19 to 23, Crab King 15 to 18. The three forests formed one waterlog area of 2,500 to 3,170 tiles in 8; in 1 the third stood apart.
+- Every room piece forced to fail its planned square: vanilla's fallback placed all four and the world generated on the first attempt.
 - Classic task set: none of the four room pieces, as in vanilla.
-- Retries (`PANIC: missing required prefab`) all named land pieces: `junk_pile_big`, `sculpture_bishop`, `statueglommer`, `balatro_machine`, `charlie_stage_post`. Vanilla runs without the mod fail on the same ones; the mod runs after all land is placed.
+- Retries (`PANIC: missing required prefab`) all named land pieces: `junk_pile_big`, `sculpture_bishop`, `statueglommer`, `balatro_machine`, `charlie_stage_post`, `terrariumchest`. Vanilla runs without the mod fail on the same ones; the mod runs after all land is placed.
 
 Not tested yet: a generated world played in game (Moon Quay's docks walkable, pirates, Crab King's fight in a bay, Pearl's Scion arena), ARM under box64 timing, and the caves shard (it has no ocean; the hooks do nothing there).
 
