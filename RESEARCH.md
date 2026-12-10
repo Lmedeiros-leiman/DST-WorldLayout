@@ -104,7 +104,7 @@ Idea: allow the `loop` setting, and when the mainland encloses water, put a land
 
 ### Measured holes
 
-Method: a prototype `modworldgenmain.lua` on a local dedicated server. It wraps `Ocean_PlaceSetPieces`. At the prefill call (`populating_tile` is `IMPASSABLE`, before the void becomes ocean), every void tile that a flood fill from the map border can't reach is part of a hole. For each hole it logs the tile count and the largest square of hole tiles. That square is what limits placement, because `findLayoutPositions` needs a full square of the layout side plus `2 × min_dist_from_land`.
+Method: a prototype `modworldgenmain.lua` ([prototypes/hole-placement](prototypes/hole-placement), with the map renderer) on a local dedicated server. It wraps `Ocean_PlaceSetPieces`. At the prefill call (`populating_tile` is `IMPASSABLE`, before the void becomes ocean), every void tile that a flood fill from the map border can't reach is part of a hole. For each hole it logs the tile count and the largest square of hole tiles. That square is what limits placement, because `findLayoutPositions` needs a full square of the layout side plus `2 × min_dist_from_land`.
 
 Largest square per hole of 20 tiles or more, across all 19 worlds (the final attempts also had 158 smaller pockets, squares 1 to 3):
 
@@ -112,7 +112,7 @@ Largest square per hole of 20 tiles or more, across all 19 worlds (the final att
 |---|---|
 | 2 to 5 | 37 |
 | 6 to 9 | 17 |
-| 10 to 12 | 4 |
+| 10 to 11 | 4 |
 | 13 to 19 | 0 |
 | 20 or more | 2 (27 and 42) |
 
@@ -132,7 +132,7 @@ The final map side also varied: 400, 411, 416 and 428 for `world_size = "medium"
 
 Same prototype, at the prefill call, before vanilla places its own prefill pieces. It takes holes largest square first and places the first piece that fits, in this priority order: `MonkeyIsland`, `MonkeyIslandSmall`, `HermitcrabIsland`, `Waterlogged1` to `4`, `BrinePool2`, `3`, `1`. (So Pearl beats a Waterlogged forest that would also fit.) It calls the original `Ocean_PlaceSetPieces` with a proxy world whose `IsTileReserved` also reports tiles outside that hole as reserved, and it detects success by counting `ReserveTile` calls through the proxy. Pieces placed this way come out of vanilla's own lists: the prefill counts drop, and the `OceanRough` call no longer gets `HermitcrabIsland` or the Moon Quay. Each piece is moved, never added.
 
-Result in 9 worlds: one hole qualified (square 27), and Pearl's island went into it, a lake next to the spawn point. The save had exactly one `hermithouse_construction1`. Moon Quay and the Giant Whirlpool stayed at their vanilla spots, and that generation needed no retry (no required-prefab panic). The other 8 worlds had only small holes and placed nothing. One of those 8 also placed Pearl (square 29) in an earlier attempt that vanilla then threw away for an unrelated required-prefab panic (`balatro_machine`, a land setpiece), so a lake world can still be lost to the vanilla retry. Only the Pearl branch has run; the Moon Quay, Waterlogged and salt pond branches are untested.
+Result in the second batch of 9 worlds (the first 10 ran detection only, including the square-42 world): one hole qualified (square 27), and Pearl's island went into it, a lake next to the spawn point. The save had exactly one `hermithouse_construction1`. Moon Quay and the Giant Whirlpool stayed at their vanilla spots, and that generation needed no retry (no required-prefab panic). The other 8 worlds had only small holes and placed nothing. One of those 8 also placed Pearl (square 29) in an earlier attempt that vanilla then threw away for an unrelated required-prefab panic (`balatro_machine`, a land setpiece), so a lake world can still be lost to the vanilla retry. Only the Pearl branch has run; the Moon Quay, Waterlogged and salt pond branches are untested.
 
 Learned on the way:
 
