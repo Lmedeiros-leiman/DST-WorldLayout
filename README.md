@@ -13,7 +13,7 @@ A Don't Starve Together server mod, named "Good World Gen tweaks" in game. Playe
 - **One giant Waterlogged forest** (option): the forests are placed side by side and joined with waterlog turf.
 - Waterlogged and salt turf near the coast is written back after the game's ocean fill, which would otherwise punch holes in it.
 
-**Things in the open ocean** (option). With those pieces moved next to land, the open sea is emptier. The mod fills its emptiest stretches (at least 18 tiles from land, the map's edge and any landmark, 40 tiles apart, up to 10) with vanilla pieces: ocean monuments (a sunken chest among sea stacks), abandoned boats (a wreck with a treasure chest and fishing gear), salt ponds and barnacle patches (Klei's `waterplant1`/`waterplant2` layouts, which ship with the game but no vanilla room uses).
+**Things in the open ocean** (option). With those pieces moved next to land, the open sea is emptier. The mod fills its emptiest stretches (at least 18 tiles from land, the map's edge, the ship graveyard, any set piece and any landmark, 40 tiles apart, up to 10) with vanilla pieces: ocean monuments (a sunken chest among sea stacks), abandoned boats (a wreck with a treasure chest and fishing gear), salt ponds and barnacle patches (Klei's `waterplant1`/`waterplant2` layouts, which ship with the game but no vanilla room uses).
 
 A piece that doesn't fit, or fails to place, is left to vanilla. A world whose ocean doesn't have a piece (the classic task set) doesn't get it.
 
@@ -25,7 +25,7 @@ A piece that doesn't fit, or fails to place, is left to vanilla. A world whose o
 |---|---|---|
 | `ocean_pieces` | on | Ocean pieces near land |
 | `giant_waterlogged` | on | Join the Waterlogged forests into one |
-| `ocean_extras` | on | Fill the emptiest open ocean with vanilla pieces |
+| `ocean_extras` | on | Fill the emptiest open ocean with vanilla pieces (works with `ocean_pieces` off too) |
 | `hide_from_server_list` | on | Leave the mod out of the server browser's mod list |
 | `debug_map` | off | Print the tile map to the server log (for the tests) |
 

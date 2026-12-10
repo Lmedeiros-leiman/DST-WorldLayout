@@ -16,7 +16,8 @@ local G = GLOBAL
 
 -- modworldgenmain also runs in the main sim, where the ocean generator doesn't exist.
 local vanilla_place = G.rawget(G, "Ocean_PlaceSetPieces")
-if vanilla_place == nil or not GetModConfigData("ocean_pieces") then
+local OCEAN_PIECES = GetModConfigData("ocean_pieces")
+if vanilla_place == nil or not (OCEAN_PIECES or GetModConfigData("ocean_extras")) then
     return
 end
 
@@ -425,6 +426,7 @@ local function square_world(ws, x0, y0, x1, y1, counter, as_tile)
             return function(_, x, y)
                 counter.n = counter.n + 1
                 counter.tiles[#counter.tiles + 1] = { x, y }
+                if state then state.layout_tiles[y * 100000 + x] = true end
                 return ws:ReserveTile(x, y)
             end
         end
@@ -560,7 +562,9 @@ end
 local state = nil
 
 local function new_state()
-    return { counts = {}, used = {}, rooms = {}, placed = {}, turf = {}, forests = {} }
+    -- layout_tiles: every tile a set piece reserved (vanilla's and this mod's), so the ocean
+    -- extras can tell them from random props' reservations
+    return { counts = {}, used = {}, rooms = {}, placed = {}, turf = {}, forests = {}, layout_tiles = {} }
 end
 
 -- what vanilla still places by itself in the prefill call: counts read once, minus what this
@@ -798,13 +802,20 @@ end
 
 local function place_extras(entitiesOut, width, height, topology)
     local ws = G.WorldSim
+    local WT = G.WORLD_TILES
     local w, h = ws:GetWorldSize()
     local sources = {}
     for y = 0, h - 1 do
         for x = 0, w - 1 do
             -- land and the void ring at the map's border: extras go in the middle of the open
             -- sea, not out by the edge (which is what made vanilla's corners hard to reach)
-            if not G.IsOceanTile(ws:GetTile(x, y)) then sources[#sources + 1] = y * w + x end
+            -- also the ship graveyard and the forests' and ponds' turf, which an extra must not
+            -- repaint, and every tile a set piece reserved
+            local t = ws:GetTile(x, y)
+            if not G.IsOceanTile(t) or t == WT.OCEAN_HAZARDOUS or t == WT.OCEAN_WATERLOG
+                or t == WT.OCEAN_BRINEPOOL or state.layout_tiles[y * 100000 + x] then
+                sources[#sources + 1] = y * w + x
+            end
         end
     end
     for _, prefab in ipairs(LANDMARKS) do
@@ -841,17 +852,7 @@ local function place_extras(entitiesOut, width, height, topology)
         local side = layout_side(obj_layout, name)
         local x0, y0 = cx - math.floor(side / 2), cy - math.floor(side / 2)
         local p = { x = x0 - SLACK - 1, y = y0 - SLACK - 1, margin = SLACK + 1, side = side, name = name, how = "open ocean", mean = best }
-        -- clear the random props on the square (their reservations go with them)
         local fx0, fy0, fx1, fy1 = free_square(p)
-        for prefab, list in pairs(entitiesOut) do
-            for k = #list, 1, -1 do
-                local e = list[k]
-                if e.x and e.z then
-                    local tx, ty = e.x / 4 + w / 2, e.z / 4 + h / 2
-                    if tx >= fx0 - 1 and tx < fx1 + 2 and ty >= fy0 - 1 and ty < fy1 + 2 then table.remove(list, k) end
-                end
-            end
-        end
         local tile = ws:GetTile(cx, cy)
         local add_fn = {
             fn = function(prefab, points_x, points_y, idx, out, ww, hh, prefab_list, prefab_data, rand_offset)
@@ -860,20 +861,44 @@ local function place_extras(entitiesOut, width, height, topology)
             args = { entitiesOut = entitiesOut, width = width, height = height, rand_offset = true, debug_prefab_list = {} },
         }
         local counter = { n = 0 }
-        local world = square_world(ws, fx0, fy0, fx1, fy1, counter, tile)
-        -- inside the square, the cleared props' reservations don't count
-        local inner = world
-        world = G.setmetatable({}, { __index = function(_, k)
+        local inner = square_world(ws, fx0, fy0, fx1, fy1, counter, tile)
+        -- inside the square only random props' reservations are ignored; a set piece's tile
+        -- (or the one past it that its layout writes) still blocks
+        local function layout_tile(x, y)
+            local lt = state.layout_tiles
+            return lt[y * 100000 + x] or lt[y * 100000 + x - 1] or lt[(y - 1) * 100000 + x]
+                or lt[(y - 1) * 100000 + x - 1]
+        end
+        local world = G.setmetatable({}, { __index = function(_, k)
             if k == "IsTileReserved" then
-                return function(_, x, y) return x < fx0 or x > fx1 or y < fy0 or y > fy1 end
+                return function(_, x, y)
+                    return x < fx0 or x > fx1 or y < fy0 or y > fy1 or layout_tile(x, y) or false
+                end
             end
             return inner[k]
         end })
+        local marks = entity_marks(entitiesOut)
         G.Ocean_SetWorldForOceanGen(world)
         local ok, err = G.pcall(vanilla_place, { [name] = { count = 1 } }, add_fn, zl, tile, 0, topology, width, height)
         G.Ocean_SetWorldForOceanGen(ws)
         if ok and counter.n > 0 then
             placed = placed + 1
+            -- the random props that were on the square go (spawner props stay where there are
+            -- few of them: some, like the barnacles', feed a required prefab)
+            for prefab, list in pairs(entitiesOut) do
+                local keep = prefab:find("spawner", 1, true) and (marks[prefab] or 0) <= 3
+                if not keep then
+                    for k = math.min(#list, marks[prefab] or 0), 1, -1 do
+                        local e = list[k]
+                        if e.x and e.z then
+                            local tx, ty = e.x / 4 + w / 2, e.z / 4 + h / 2
+                            if tx >= fx0 - 1 and tx < fx1 + 2 and ty >= fy0 - 1 and ty < fy1 + 2 then
+                                table.remove(list, k)
+                            end
+                        end
+                    end
+                end
+            end
             log("%s at %d,%d (open ocean, %d tiles from anything)", name, cx, cy, best)
         elseif not ok then
             log("%s at %d,%d failed: %s", name, cx, cy, tostring(err))
@@ -941,9 +966,45 @@ local function guarded_world(ws, rects)
     end })
 end
 
+-- world proxy recording the tiles a vanilla set piece reserves (see state.layout_tiles)
+local function recording_world(ws, inner)
+    return G.setmetatable({}, { __index = function(_, k)
+        if k == "ReserveTile" then
+            return function(_, x, y)
+                if state then state.layout_tiles[y * 100000 + x] = true end
+                return ws:ReserveTile(x, y)
+            end
+        end
+        if inner then return inner[k] end
+        local v = ws[k]
+        if type(v) == "function" then
+            return function(_, ...) return v(ws, ...) end
+        end
+        return v
+    end })
+end
+
+local function place_recorded(world, ...)
+    local ws = G.WorldSim
+    G.Ocean_SetWorldForOceanGen(recording_world(ws, world))
+    local ok, r = G.pcall(vanilla_place, ...)
+    G.Ocean_SetWorldForOceanGen(ws)
+    if not ok then G.error(r) end
+    return r
+end
+
 G.Ocean_PlaceSetPieces = function(set_pieces, add_fn, obj_layout, populating_tile, min_dist, topology, mw, mh, ...)
-    if populating_tile == G.WORLD_TILES.IMPASSABLE then
+    if populating_tile ~= G.WORLD_TILES.IMPASSABLE then
+        if state == nil then
+            return vanilla_place(set_pieces, add_fn, obj_layout, populating_tile, min_dist, topology, mw, mh, ...)
+        end
+        return place_recorded(nil, set_pieces, add_fn, obj_layout, populating_tile, min_dist, topology, mw, mh, ...)
+    else
         state = new_state()
+        if not OCEAN_PIECES then
+            -- extras only: vanilla places every piece, recorded so the extras keep off them
+            return place_recorded(nil, set_pieces, add_fn, obj_layout, populating_tile, min_dist, topology, mw, mh, ...)
+        end
         if DEBUG_MAP then print("GWGT pre"); dump_map("pre") end
         set_pieces = set_pieces or {}
         local ok, err = G.pcall(prefill, set_pieces, add_fn, obj_layout, topology, mw, mh)
@@ -952,16 +1013,8 @@ G.Ocean_PlaceSetPieces = function(set_pieces, add_fn, obj_layout, populating_til
         -- vanilla places the rest now; keep it out of the room pieces' squares
         local rects = {}
         for _, p in pairs(state.rooms) do rects[#rects + 1] = { free_square(p) } end
-        if #rects > 0 then
-            local ws = G.WorldSim
-            G.Ocean_SetWorldForOceanGen(guarded_world(ws, rects))
-            local okv, r = G.pcall(vanilla_place, set_pieces, add_fn, obj_layout, populating_tile, min_dist, topology, mw, mh, ...)
-            G.Ocean_SetWorldForOceanGen(ws)
-            if not okv then G.error(r) end
-            return r
-        end
+        return place_recorded(guarded_world(G.WorldSim, rects), set_pieces, add_fn, obj_layout, populating_tile, min_dist, topology, mw, mh, ...)
     end
-    return vanilla_place(set_pieces, add_fn, obj_layout, populating_tile, min_dist, topology, mw, mh, ...)
 end
 
 local vanilla_convert = G.Ocean_ConvertImpassibleToWater
@@ -985,20 +1038,27 @@ G.Ocean_ConvertImpassibleToWater = function(width, height, data, ...)
     return r
 end
 
+-- after the rooms ran: the extras, then the debug map
+local function finish_ocean(entitiesOut, width, height, ocean_contents, topology)
+    if OCEAN_EXTRAS and state ~= nil and ocean_contents ~= nil then
+        local oke, err2 = G.pcall(place_extras, entitiesOut, width, height, topology)
+        if not oke then log("error placing ocean extras: %s", tostring(err2)) end
+    end
+    if DEBUG_MAP then dump_map("post") end
+end
+
 local vanilla_populate = G.PopulateOcean
 G.PopulateOcean = function(spawnFn, entitiesOut, width, height, ocean_contents, choices, min_dist, topology, ...)
     if state == nil or ocean_contents == nil or G.next(state.rooms) == nil then
         vanilla_populate(spawnFn, entitiesOut, width, height, ocean_contents, choices, min_dist, topology, ...)
-        if DEBUG_MAP then dump_map("post") end
-        return
+        return finish_ocean(entitiesOut, width, height, ocean_contents, topology)
     end
     local ok, copy, take = G.pcall(scan_rooms, ocean_contents)
     state.rooms = {}
     if not ok then
         log("error reading the ocean rooms, vanilla placement kept: %s", tostring(copy))
         vanilla_populate(spawnFn, entitiesOut, width, height, ocean_contents, choices, min_dist, topology, ...)
-        if DEBUG_MAP then dump_map("post") end
-        return
+        return finish_ocean(entitiesOut, width, height, ocean_contents, topology)
     end
     -- place the room pieces first, on ocean no room has populated yet (so the vanilla fallback
     -- for a piece that fails still finds room), then let the rooms run
@@ -1012,9 +1072,5 @@ G.PopulateOcean = function(spawnFn, entitiesOut, width, height, ocean_contents, 
         local okc, removed = G.pcall(clear_square, entitiesOut, marks, p, width, height)
         if okc and removed > 0 then log("cleared %d ocean props from %s's square", removed, p.name) end
     end
-    if OCEAN_EXTRAS then
-        local oke, err2 = G.pcall(place_extras, entitiesOut, width, height, topology)
-        if not oke then log("error placing ocean extras: %s", tostring(err2)) end
-    end
-    if DEBUG_MAP then dump_map("post") end
+    finish_ocean(entitiesOut, width, height, ocean_contents, topology)
 end
