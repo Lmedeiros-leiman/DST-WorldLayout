@@ -110,6 +110,11 @@ def check(tag):
     # with the giant forest on, the forests must end up as one
     if any("giant_waterlogged=true" in l and "ocean_pieces=true" in l for l in last) and len(res["waterlog_areas"]) != 1:
         fails.append(f"Waterlogged split into {len(res['waterlog_areas'])} areas")
+    # the Whirlpool near Lunar Island: at most 8 tiles of water when the rule placed it there
+    for l in last:
+        m = re.search(r"OceanWhirlBigPortal: (\d+) tiles of water to Lunar Island", l)
+        if m and int(m.group(1)) > 8:
+            fails.append(f"Whirlpool {m.group(1)} tiles of water from Lunar Island")
     print(tag, "FAIL " + "; ".join(fails) if fails else "ok", res)
     for l in last:
         if "left to vanilla" in l or "error" in l:

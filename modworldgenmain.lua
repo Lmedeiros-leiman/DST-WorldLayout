@@ -85,6 +85,29 @@ local DIRS = {
     { 1, 0 }, { 1, 1 }, { 0, 1 }, { -1, 1 }, { -1, 0 }, { -1, -1 }, { 0, -1 }, { 1, -1 },
 }
 
+-- chessboard distance from every tile to the nearest source tile (sources: list of indices)
+local function distance_map(w, h, sources)
+    local d, q, qh = {}, {}, 1
+    for _, i in ipairs(sources) do
+        if d[i] == nil then d[i] = 0; q[#q + 1] = i end
+    end
+    while qh <= #q do
+        local i = q[qh]; qh = qh + 1
+        local x, y = i % w, math.floor(i / w)
+        local nd = d[i] + 1
+        for dy = -1, 1 do
+            for dx = -1, 1 do
+                local nx, ny = x + dx, y + dy
+                if nx >= 0 and nx < w and ny >= 0 and ny < h then
+                    local j = ny * w + nx
+                    if d[j] == nil then d[j] = nd; q[#q + 1] = j end
+                end
+            end
+        end
+    end
+    return d
+end
+
 local function analyse(ws)
     local w, h = ws:GetWorldSize()
     local N = w * h
@@ -200,24 +223,8 @@ local function analyse(ws)
         end
     end
     if #lq > 0 then
-        lunar_d = {}
-        local seeds = #lq
-        for _, i in ipairs(lq) do lunar_d[i] = 0 end
-        local lh = 1
-        while lh <= #lq do
-            local i = lq[lh]; lh = lh + 1
-            local x, y, nd = i % w, math.floor(i / w), lunar_d[i] + 1
-            for dy = -1, 1 do
-                for dx = -1, 1 do
-                    local nx, ny = x + dx, y + dy
-                    if nx >= 0 and nx < w and ny >= 0 and ny < h then
-                        local j = ny * w + nx
-                        if lunar_d[j] == nil then lunar_d[j] = nd; lq[#lq + 1] = j end
-                    end
-                end
-            end
-        end
-        log("Lunar Island: %d tiles of Meteor and Pebble Beach", seeds)
+        lunar_d = distance_map(w, h, lq)
+        log("Lunar Island: %d tiles of Meteor and Pebble Beach", #lq)
     end
 
     return { w = w, h = h, N = N, void = void, outer = outer, bay = bay, cross = cross, lunar_d = lunar_d }
@@ -290,15 +297,6 @@ local function layout_side(obj_layout, name)
     return math.ceil(layout.scale * math.max(x1 - x0, y1 - y0))
 end
 
--- margin: tiles of water kept between the layout and any land.
---   Moon Quay 12: the camera sees 10 tiles (PLAYER_CAMERA_SEE_DISTANCE 40), so it can't be seen
---     from shore; its docks stay inside its own square (monkeyisland_docksafearea).
---   Pearl 10: the Celestial Scion arena floor reaches 8 tiles past the island
---     (wagpunk_arena_manager TILESPOTS), plus 2 tiles of sea.
---   Crab King 8: room for the fight.
--- sea: must sit in water connected to the open ocean.
--- keep: stay this many tiles away from the named pieces.
--- cross: try the crossing between land masses first.
 -- Pieces.
 --
 -- Room pieces (Moon Quay, Pearl, Crab King, the Whirlpool) come from vanilla's ocean rooms, which
@@ -429,12 +427,11 @@ local function plan(m, obj_layout, pieces, avoid)
                 end
                 local x, y, mean = best_square(m, allowed, m.bay, S, xall, nil, nil, near)
                 if x then
-                    cand[#cand + 1] = { x = x, y = y, mean = mean, how = "lunar" }
                     local dmin = math.huge
                     for yy = y, y + S - 1 do
                         for xx = x, x + S - 1 do dmin = math.min(dmin, m.lunar_d[yy * w + xx] or math.huge) end
                     end
-                    log("%s square at %d,%d: %d tiles of water to Lunar Island", name, x, y, dmin - 1)
+                    cand[#cand + 1] = { x = x, y = y, mean = mean, how = "lunar", gap = dmin - 1 }
                 end
             end
             if #cand == 0 and p.cross then
@@ -451,7 +448,7 @@ local function plan(m, obj_layout, pieces, avoid)
             if c then
                 local rank = (c.how == "giant" and 30 or c.how == "crossing" and 20 or 10) + side / 5 + c.mean
                 if best == nil or rank > best.rank then
-                    best = { key = p.key, name = name, from = p.from, room = p.room, x = c.x, y = c.y, S = S,
+                    best = { key = p.key, name = name, from = p.from, room = p.room, x = c.x, y = c.y, S = S, gap = c.gap,
                         side = side, margin = mg, mean = c.mean, how = c.how, rank = rank }
                 end
             end
@@ -708,6 +705,9 @@ local function prefill(set_pieces, add_fn, obj_layout, topology, mw, mh)
     local pieces = piece_list(mw, state.counts)
     local placed = plan(m, obj_layout, pieces)
     if GIANT_WATERLOG then placed = replan_forests(m, obj_layout, pieces, placed) end
+    for _, p in ipairs(placed) do
+        if p.how == "lunar" then log("%s: %d tiles of water to Lunar Island", p.name, p.gap) end
+    end
 
     for _, p in ipairs(placed) do
         if p.failed then
@@ -887,28 +887,6 @@ do
     layouts.GWGT_Waterplant2 = layouts.GWGT_Waterplant2 or StaticLayout.Get("map/static_layouts/waterplant2")
 end
 
--- chessboard distance from every tile to the nearest source tile (sources: list of indices)
-local function distance_map(w, h, sources)
-    local d, q, qh = {}, {}, 1
-    for _, i in ipairs(sources) do
-        if d[i] == nil then d[i] = 0; q[#q + 1] = i end
-    end
-    while qh <= #q do
-        local i = q[qh]; qh = qh + 1
-        local x, y = i % w, math.floor(i / w)
-        local nd = d[i] + 1
-        for dy = -1, 1 do
-            for dx = -1, 1 do
-                local nx, ny = x + dx, y + dy
-                if nx >= 0 and nx < w and ny >= 0 and ny < h then
-                    local j = ny * w + nx
-                    if d[j] == nil then d[j] = nd; q[#q + 1] = j end
-                end
-            end
-        end
-    end
-    return d
-end
 
 local function pick_extra()
     local total = 0
@@ -1096,8 +1074,8 @@ G.Ocean_PlaceSetPieces = function(set_pieces, add_fn, obj_layout, populating_til
     else
         state = new_state()
         if DEBUG_MAP then print("GWGT pre"); dump_map("pre") end
-        log("options: ocean_pieces=%s giant_waterlogged=%s ocean_extras=%s", tostring(OCEAN_PIECES),
-            tostring(GIANT_WATERLOG), tostring(OCEAN_EXTRAS))
+        log("options: ocean_pieces=%s giant_waterlogged=%s ocean_extras=%s whirlpool_lunar=%s",
+            tostring(OCEAN_PIECES), tostring(GIANT_WATERLOG), tostring(OCEAN_EXTRAS), tostring(WHIRLPOOL_LUNAR))
         if not OCEAN_PIECES then
             -- extras only: vanilla places every piece, recorded so the extras keep off them
             return place_recorded(nil, set_pieces, add_fn, obj_layout, populating_tile, min_dist, topology, mw, mh, ...)

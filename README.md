@@ -25,8 +25,8 @@ A piece that doesn't fit, or fails to place, is left to vanilla. A world whose o
 | Option | Default | |
 |---|---|---|
 | `ocean_pieces` | on | Ocean pieces near land |
-| `giant_waterlogged` | on | Join the Waterlogged forests into one |
-| `whirlpool_lunar` | on | Put the Giant Whirlpool in the water around Lunar Island |
+| `giant_waterlogged` | on | Join the Waterlogged forests into one (needs `ocean_pieces`) |
+| `whirlpool_lunar` | on | Put the Giant Whirlpool in the water around Lunar Island (needs `ocean_pieces`) |
 | `ocean_extras` | on | Fill the emptiest open ocean with vanilla pieces (works with `ocean_pieces` off too) |
 | `hide_from_server_list` | on | Leave the mod out of the server browser's mod list |
 | `debug_map` | off | Print the tile map to the server log (for the tests) |

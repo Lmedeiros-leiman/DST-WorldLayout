@@ -26,7 +26,7 @@ configuration_options = {
     {
         name = "giant_waterlogged",
         label = "One giant Waterlogged forest",
-        hover = "Place the Waterlogged forests side by side, so they grow into one big forest, with kelp patches in its empty stretches.",
+        hover = "Place the Waterlogged forests side by side, so they grow into one big forest, with kelp patches in its empty stretches. Needs \"Ocean pieces near land\".",
         options = {
             { description = "Yes", data = true },
             { description = "No", data = false },
@@ -36,7 +36,7 @@ configuration_options = {
     {
         name = "whirlpool_lunar",
         label = "Giant Whirlpool near Lunar Island",
-        hover = "Place the Giant Whirlpool in the water around Lunar Island (falls back to the nearest good bay when nothing fits).",
+        hover = "Place the Giant Whirlpool in the water around Lunar Island (falls back to the best bay when nothing fits there). Needs \"Ocean pieces near land\".",
         options = {
             { description = "Yes", data = true },
             { description = "No", data = false },
