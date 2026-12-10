@@ -18,7 +18,7 @@ Donuts are fine when they're local. Forest and savanna ringing each other is OK.
 
 Source: the game's `scripts/` (read from the [taichunmin mirror](https://github.com/taichunmin/dont-starve-together-game-scripts)). Recheck against the installed server's `scripts.zip` after game updates.
 
-- **The `loop` setting can close the mainland into a ring.** At the end of `Story:GenerateNodesForRegion` in `map/storygen.lua`, the game calls `SeperateStoryByBlanks(entranceNode, finalNode)`, which places an impassable blank between a region's first and last task and closes the ring. `map/forest_map.lua` maps `loop` to `loop_percent`: `never` 0, `default` nil (which falls back to a 50% chance), `always` 1.0. It runs once per region: the mainland, and also Lunar Island (`AddRegionsToMainland` calls the same function), so `"never"` removes the ring closure there too.
+- **The `loop` setting adds one blank between a region's first and last task.** At the end of `Story:GenerateNodesForRegion` in `map/storygen.lua`, the game calls `SeperateStoryByBlanks(entranceNode, finalNode)`, which adds one impassable blank node linked to both. `map/forest_map.lua` maps `loop` to `loop_percent`: `never` 0, `default` nil (which falls back to a 50% chance), `always` 1.0. It runs once per region: the mainland, and also Lunar Island (`AddRegionsToMainland` calls the same function), so `"never"` removes it there too. In 19 medium worlds with `loop = "always"`, none had a whole-map ring, though most had small enclosed lakes (see "Loops with landmarks inside"). I didn't compare against `never`, so which lakes come from the blank is open.
 - **Local donuts are separate.** Tasks with `make_loop` loop inside themselves (`task_node:MakeLoop()`), and `island_percent` can cut single tasks off with blanks. `loop = "never"` doesn't touch either. It removes one graph operation; it doesn't guarantee the final coastline can never wrap into a ring by chance.
 - **`branching`** picks which earlier task a new task hangs off. The forest's `layout_mode` (`map/locations.lua`) is `LinkNodesByKeys` (`map/storygen.lua`), where `default` and `random` both pick a random eligible parent, `most` the one added earliest, `least` the one added latest, `never` the end of the chain (one long line). Round-robin applies only to `RestrictNodesByKey` (Lunar Island). `story_depth` is insertion order, not distance from spawn, so `most` is not guaranteed to cluster things near the start. Worth testing, not worth assuming.
 - **`world_size`** sets the minimum map dimension: small 50, medium 400, default (large) 425, huge 450. Medium is about 6% shorter per side than default, about 11% less area.
@@ -28,7 +28,7 @@ Source: the game's `scripts/` (read from the [taichunmin mirror](https://github.
 
 These take effect only when a world is generated; existing saves keep their layout.
 
-- **Forest: `loop = "never"`.** Removes the 50% chance of a ring closing the mainland and Lunar Island. Local loops stay.
+- **Forest: `loop = "never"`.** Removes the blank between the first and last task, on the mainland and Lunar Island. Local loops stay. With `always`, 19 medium worlds had no whole-map ring, so this setting may matter less than first thought; `never` and `default` weren't measured side by side.
 - **Caves: keep `loop` at vanilla.** Caves run edge to edge by design, and the Lazy Explorer covers the distance once players reach the Ruins.
 - **Caves: more basic resources.** One step up, `default` to `often`, for `grass`, `sapling`, `trees`, `mushtree`, `flower_cave` and `berrybush`. `often` multiplies those prefabs' world-gen spawn amount by 1.5 (`MULTIPLY` in `map/forest_map.lua`). Each setting covers a prefab group (`TRANSLATE_TO_PREFABS`): `grass` includes grass gekkos, `sapling` includes twiggy trees and loose twigs, `trees` is evergreens, sparse evergreens, birchnut and marsh trees, `mushtree` is all mushroom trees including moon ones, `flower_cave` is the single, double and triple light flowers.
 
@@ -94,6 +94,58 @@ Tested on a local dedicated server, build 765779, with a second mod as a control
 
 Not hidden: the server log, and Klei's metrics event (`dst.metrics.klei.com`), which lists every loaded mod folder. Players see neither. Not checked: the in-game player list's mod line (`TheNet:GetServerModsDescription()`), which the client reads from the server; it most likely comes from the same listing. Also not checked: a server where this is the only mod probably still flags itself as modded (`AreServerModsEnabled()` isn't wrapped) with an empty mod list.
 
+## Loops with landmarks inside
+
+Idea: allow the `loop` setting, and when the mainland encloses water, put a landmark in it. Big hole: Moon Quay or Pearl's island. Small hole: Waterlogged, a salt pond or Frostjaw's arena.
+
+### What `loop` does
+
+`loop = "always"` doesn't build a ring. In `Story:GenerateNodesForRegion` (`map/storygen.lua`), when the region's entrance task and final task differ, `SeperateStoryByBlanks` adds one blank node and links it to both. The C++ layout then decides where that blank cell lands. In 19 medium worlds with `loop = "always"` (build 765779, no other mods), none had a whole-map ring.
+
+### Measured holes
+
+Method: a prototype `modworldgenmain.lua` on a local dedicated server. It wraps `Ocean_PlaceSetPieces`. At the prefill call (`populating_tile` is `IMPASSABLE`, before the void becomes ocean), every void tile that a flood fill from the map border can't reach is part of a hole. For each hole it logs the tile count and the largest square of hole tiles. That square is what limits placement, because `findLayoutPositions` needs a full square of the layout side plus `2 × min_dist_from_land`.
+
+Largest square per hole, across all 19 worlds:
+
+| Square side (tiles) | Holes |
+|---|---|
+| 2 to 5 | 37 |
+| 6 to 9 | 17 |
+| 10 to 12 | 4 |
+| 13 to 19 | 0 |
+| 20 or more | 2 (27 and 42) |
+
+Worlds where at least one hole fits a piece (checked square in brackets):
+
+- Moon Quay (46): 0 of 19. Small Moon Quay (37): 1 of 19.
+- Pearl's island (20, its margin is 0): 2 of 19.
+- Waterlogged4 or BrinePool1 (25 and 24, margin 5): 2 of 19.
+- Frostjaw's arena (13; `CheckForBadThingsInOceanArena` needs a 13 by 13 square of ocean): 2 of 19.
+- Any hole of 20 tiles or more: 17 of 19.
+
+So a world usually has a few small enclosed lakes, 3 to 11 tiles wide, and about one world in ten has one big enough for Pearl. With vanilla margins, small lakes fit no vanilla setpiece and not the Frostjaw arena either.
+
+The final map side also varied: 400, 411, 416 and 428 for `world_size = "medium"`. The 428 world gets the full Moon Quay, because the room's count functions compare `WorldSim:GetWorldSize()` with 425 after `ConvertToTileMap`.
+
+### Placement test
+
+Same prototype, at the prefill call, before vanilla places its own prefill pieces. It takes holes largest square first and places the biggest piece that fits: `MonkeyIsland`, `MonkeyIslandSmall`, `HermitcrabIsland`, `Waterlogged1` to `4`, `BrinePool2`, `3`, `1`. It calls the original `Ocean_PlaceSetPieces` with a proxy world whose `IsTileReserved` also reports tiles outside that hole as reserved, and it detects success by counting `ReserveTile` calls through the proxy. Pieces placed this way come out of vanilla's own lists: the prefill counts drop, and the `OceanRough` call no longer gets `HermitcrabIsland` or the Moon Quay. Each piece is moved, never added.
+
+Result in 9 worlds: one hole qualified (square 27), and Pearl's island went into it, a lake next to the spawn point. The save had exactly one `hermithouse_construction1`. Moon Quay and the Giant Whirlpool stayed at their vanilla spots, and that generation needed no retry (no required-prefab panic). The other 8 worlds had only small holes and placed nothing.
+
+Learned on the way:
+
+- `modworldgenmain.lua` also runs in the main sim, where `Ocean_PlaceSetPieces` doesn't exist. Strict mode errors on the bare global, and `rawget` isn't in the mod environment, so look it up with `GLOBAL.rawget(GLOBAL, "Ocean_PlaceSetPieces")` and return early when it's `nil`.
+- `io.open` is sandboxed in world gen (`invalid filepath` for an absolute path), so debug output has to go through `print`.
+
+Open:
+
+- Small lakes need something smaller than a vanilla setpiece: loose `saltstack`s, a smaller margin (the `ocean_gen_config.lua` comment warns that margins under the 4-tile square fill let the coastal fill stomp the piece), or a Frostjaw arena check smaller than 13 by 13.
+- Frostjaw runs live, so its part means recomputing enclosed water on the live map and preferring those points. Not tested.
+- Pearl's tasks need fishing and boats; a lake has only coastal tiles. Not checked in play.
+- One world in ten is a thin result. Rerolling until a world has a big hole would cost about 25 seconds per try on a laptop for a medium world.
+
 ## Plan: reject bad layouts
 
 A server-side world-gen mod that scores each generated layout and rerolls bad ones. Vanilla content stays as it is; the mod only filters.
@@ -122,3 +174,4 @@ Add dated entries: what the map looked like, where people based, what was too fa
 
 - 2026-12-09: Starting notes (the problem section above). No specific worlds recorded yet.
 - 2026-12-09: A medium world: Moon Quay sits alone in a map corner, far from the mainland. Prompted the ocean setpiece section.
+- 2026-12-10: 19 medium worlds with `loop = "always"` on a local server: no whole-map ring, small enclosed lakes in 17, one lake big enough for Pearl in 2. Details in "Loops with landmarks inside".
