@@ -11,8 +11,9 @@ A Don't Starve Together server mod, named "Good World Gen tweaks" in game. Playe
 - Pearl's island keeps 10 tiles of water around it, so Wagstaff's Celestial Scion arena has room.
 - Waterlogged forests and salt ponds go on the crossing between the mainland and other land masses (such as Lunar Island) first, then into coastal bays.
 - **One giant Waterlogged forest** (option): the forests are placed side by side and joined with waterlog turf.
+- Waterlogged and salt turf near the coast is written back after the game's ocean fill, which would otherwise punch holes in it.
 
-A piece that doesn't fit, or fails to place, is left to vanilla.
+A piece that doesn't fit, or fails to place, is left to vanilla. A world whose ocean doesn't have a piece (the classic task set) doesn't get it.
 
 **Hidden from the server browser** (option): the mod leaves itself out of the mod list in the server listing.
 

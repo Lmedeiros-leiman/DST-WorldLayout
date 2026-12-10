@@ -17,7 +17,15 @@ def ents(tag):
     out = {}
     for p in KEYS:
         m = re.search(r'tablefunctions\["ents_%s_fn"\] = function\(\)\nreturn (.*)\n' % p, s)
-        out[p] = [(float(x), float(z)) for z, x in re.findall(r"z=(-?[\d.]+),x=(-?[\d.]+)", m.group(1))] if m else []
+        out[p] = []
+        if m:
+            # records are {x=..,z=..} or {z=..,x=..}, sometimes with a data={..} field in between
+            cur = {}
+            for k, v in re.findall(r"(?<![A-Za-z_])([xz])=(-?[\d.]+)", m.group(1)):
+                cur[k] = float(v)
+                if "x" in cur and "z" in cur:
+                    out[p].append((cur["x"], cur["z"]))
+                    cur = {}
     return out
 
 
@@ -69,13 +77,44 @@ def check(tag):
         "crabking_landdist": mean_d("crabking_spawner"),
         "whirl_landdist": mean_d("oceanwhirlbigportal"),
     }
-    print(tag, res)
+    # waterlog turf in the final map: 8-connected areas of 50 tiles or more
+    post = render.load_maps(tag).get("post")
+    areas = []
+    if post is not None:
+        wl = post == "w"
+        seen = np.zeros(wl.shape, bool)
+        for sy, sx in zip(*np.where(wl)):
+            if seen[sy, sx]:
+                continue
+            q, n = deque([(sy, sx)]), 0
+            seen[sy, sx] = True
+            while q:
+                y, x = q.popleft(); n += 1
+                for dy in (-1, 0, 1):
+                    for dx in (-1, 0, 1):
+                        ny, nx = y + dy, x + dx
+                        if 0 <= ny < h and 0 <= nx < w and wl[ny, nx] and not seen[ny, nx]:
+                            seen[ny, nx] = True; q.append((ny, nx))
+            if n >= 50:
+                areas.append(n)
+    res["waterlog_areas"] = sorted(areas, reverse=True)
+
+    fails = []
+    for k in ("monkeyqueen", "hermithouse_construction1", "oceanwhirlbigportal", "crabking_spawner"):
+        if res["counts"][k] != 1:
+            fails.append(f"{k} x{res['counts'][k]}")
+    if res["docks_min_landdist"] is None or res["docks_min_landdist"] < 12:
+        fails.append(f"docks {res['docks_min_landdist']} tiles from land")
+    if res["counts"]["watertree_pillar"] != 9:
+        fails.append(f"{res['counts']['watertree_pillar']} Great Tree Trunks, vanilla has 9")
+    print(tag, "FAIL " + "; ".join(fails) if fails else "ok", res)
     for l in last:
         if "left to vanilla" in l or "error" in l:
             print("   ", l.split("]: ", 1)[-1].strip())
+    return not fails
 
 
 if __name__ == "__main__":
     render.OUT = sys.argv[1].rstrip("/") + "/"
-    for t in sys.argv[2:]:
-        check(t)
+    results = [check(t) for t in sys.argv[2:]]
+    sys.exit(0 if all(results) else 1)

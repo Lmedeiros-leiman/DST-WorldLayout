@@ -230,27 +230,53 @@ end
 -- sea: must sit in water connected to the open ocean.
 -- keep: stay this many tiles away from the named pieces.
 -- cross: try the crossing between land masses first.
-local function piece_list(map_side, prefill)
+-- Pieces.
+--
+-- Room pieces (Moon Quay, Pearl, Crab King, the Whirlpool) come from vanilla's ocean rooms, which
+-- run after the void becomes ocean. They are planned at the prefill call with everything else,
+-- but placed when PopulateOcean runs, from that room's own count: a world whose rooms don't
+-- list them (the classic task set) gets none, as in vanilla.
+-- Prefill pieces (Waterlogged forests, salt ponds) are placed at the prefill call, from
+-- level.ocean_prefill_setpieces counts.
+--
+-- margin: tiles of water kept between the layout and any land.
+--   Moon Quay 12: the camera sees 10 tiles (PLAYER_CAMERA_SEE_DISTANCE 40), so it can't be seen
+--     from shore; its docks stay inside its own square (monkeyisland_docksafearea).
+--   Pearl 10: the Celestial Scion arena floor reaches 8 tiles past the island
+--     (wagpunk_arena_manager TILESPOTS), plus 2 tiles of sea.
+--   Crab King 8: room for the fight.
+-- sea: must sit in water connected to the open ocean.
+-- keep: stay this many tiles away from the named pieces.
+-- cross: try the crossing between land masses first.
+-- Waterlogged forests stay Waterlogged1 (the vanilla prefill layout, 3 Great Tree Trunks each);
+-- the smaller variants have fewer.
+
+local ROOM_LAYOUTS = { "MonkeyIsland", "MonkeyIslandSmall", "HermitcrabIsland", "OceanWhirlBigPortal", "CrabKing" }
+
+-- vanilla's count rule (Ocean_PlaceSetPieces): number, { count = n } or a function; nil means 1
+local function eval_count(v)
+    local raw = v
+    if type(v) == "table" then raw = v.count end
+    local n = G.FunctionOrValue(raw)
+    if n == nil then n = 1 end
+    return n
+end
+
+local function piece_list(map_side, counts)
     local list = {
-        { key = "moonquay", layouts = { map_side >= 425 and "MonkeyIsland" or "MonkeyIslandSmall" }, margin = 12, sea = true },
-        { key = "pearl", layouts = { "HermitcrabIsland" }, margin = 10 },
-        { key = "crabking", layouts = { "CrabKing" }, margin = 8, sea = true },
-        { key = "whirlpool", layouts = { "OceanWhirlBigPortal" }, margin = 5, sea = true, keep = { { "moonquay", "pearl" }, 30 } },
+        { key = "moonquay", room = true, layouts = { map_side >= 425 and "MonkeyIsland" or "MonkeyIslandSmall" }, margin = 12, sea = true },
+        { key = "pearl", room = true, layouts = { "HermitcrabIsland" }, margin = 10 },
+        { key = "crabking", room = true, layouts = { "CrabKing" }, margin = 8, sea = true },
+        { key = "whirlpool", room = true, layouts = { "OceanWhirlBigPortal" }, margin = 5, sea = true, keep = { { "moonquay", "pearl" }, 30 } },
     }
-    local function count(name)
-        local v = prefill[name]
-        if type(v) == "table" then v = v.count end
-        v = G.FunctionOrValue(v)
-        return v or 0
-    end
-    local forest = { key = "waterlogged", layouts = { "Waterlogged1", "Waterlogged2", "Waterlogged3", "Waterlogged4" }, margin = 5, cross = true, from = "Waterlogged1" }
+    local forest = { key = "waterlogged", layouts = { "Waterlogged1" }, margin = 5, cross = true, from = "Waterlogged1" }
     local function salt(name) return { key = "salt", layouts = { name }, margin = 5, cross = true, from = name } end
-    -- vanilla counts; small salt ponds alternate with forests so both reach the crossings
-    local ponds, forests = {}, count("Waterlogged1")
-    for _ = 1, count("BrinePool1") do ponds[#ponds + 1] = salt("BrinePool1") end
+    -- small salt ponds alternate with forests so both reach the crossings
+    local ponds, forests = {}, counts.Waterlogged1 or 0
+    for _ = 1, counts.BrinePool1 or 0 do ponds[#ponds + 1] = salt("BrinePool1") end
     local big = {}
-    for _ = 1, count("BrinePool3") do big[#big + 1] = salt("BrinePool3") end
-    for _ = 1, count("BrinePool2") do big[#big + 1] = salt("BrinePool2") end
+    for _ = 1, counts.BrinePool3 or 0 do big[#big + 1] = salt("BrinePool3") end
+    for _ = 1, counts.BrinePool2 or 0 do big[#big + 1] = salt("BrinePool2") end
     while #ponds > 0 or forests > 0 do
         if #ponds > 0 then list[#list + 1] = table.remove(ponds, 1) end
         if forests > 0 then list[#list + 1] = forest; forests = forests - 1 end
@@ -283,7 +309,8 @@ local function plan(m, obj_layout, pieces)
         for _, name in ipairs(p.layouts) do
             sides[name] = sides[name] or layout_side(obj_layout, name)
             local side = sides[name]
-            local mg = p.margin + SLACK
+            -- SLACK for the scan, 1 for ReserveAndPlaceLayout writing one tile past its square
+            local mg = p.margin + SLACK + 1
             local S = side + 2 * mg
             local forest = (p.key == "waterlogged")
 
@@ -336,8 +363,8 @@ local function plan(m, obj_layout, pieces)
             if c then
                 local rank = (c.how == "giant" and 30 or c.how == "crossing" and 20 or 10) + side / 5 + c.mean
                 if best == nil or rank > best.rank then
-                    best = { key = p.key, name = name, from = p.from, x = c.x, y = c.y, S = S, side = side,
-                        margin = mg, mean = c.mean, how = c.how, rank = rank }
+                    best = { key = p.key, name = name, from = p.from, room = p.room, x = c.x, y = c.y, S = S,
+                        side = side, margin = mg, mean = c.mean, how = c.how, rank = rank }
                 end
             end
         end
@@ -365,7 +392,7 @@ local function plan(m, obj_layout, pieces)
                 forests[#forests + 1] = best
             end
         else
-            placed[#placed + 1] = { key = p.key, from = p.from, failed = true, name = p.layouts[1] }
+            placed[#placed + 1] = { key = p.key, from = p.from, room = p.room, failed = true, name = p.layouts[1] }
         end
     end
     return placed
@@ -375,12 +402,23 @@ end
 -- Placement through the original function
 ---------------------------------------------------------------------------
 
--- world proxy: only the core square (x0..x1, y0..y1) is free; ReserveTile calls are counted
-local function square_world(ws, x0, y0, x1, y1, counter)
+-- World proxy: only the square x0..x1, y0..y1 is free; ReserveTile calls are counted.
+-- as_tile: inside the square, ocean tiles read as this tile and reservations are ignored (the
+-- square was reserved by this mod at the prefill call, for a room piece placed after the void
+-- became ocean).
+local function square_world(ws, x0, y0, x1, y1, counter, as_tile)
+    local function inside(x, y) return x >= x0 and x <= x1 and y >= y0 and y <= y1 end
     return G.setmetatable({}, { __index = function(_, k)
         if k == "IsTileReserved" then
             return function(_, x, y)
-                return x < x0 or x > x1 or y < y0 or y > y1 or ws:IsTileReserved(x, y)
+                if not inside(x, y) then return true end
+                return as_tile == nil and ws:IsTileReserved(x, y)
+            end
+        elseif k == "GetTile" and as_tile ~= nil then
+            return function(_, x, y)
+                local t = ws:GetTile(x, y)
+                if inside(x, y) and G.IsOceanTile(t) then return as_tile end
+                return t
             end
         elseif k == "ReserveTile" then
             return function(_, x, y) counter.n = counter.n + 1; return ws:ReserveTile(x, y) end
@@ -404,12 +442,40 @@ local function zero_margin_layouts(obj_layout)
     }, { __index = obj_layout })
 end
 
-local moved = {}  -- vanilla names to drop from the later room calls
+-- the free square for a planned piece: its core plus SLACK on every side
+local function free_square(p)
+    local x0, y0 = p.x + p.margin, p.y + p.margin
+    return x0 - SLACK, y0 - SLACK, x0 + p.side - 1 + SLACK, y0 + p.side - 1 + SLACK
+end
+
+local function place_planned(ws, p, add_fn, obj_layout, populating_tile, as_tile, topology, mw, mh)
+    local x0, y0, x1, y1 = free_square(p)
+    local counter = { n = 0 }
+    G.Ocean_SetWorldForOceanGen(square_world(ws, x0, y0, x1, y1, counter, as_tile))
+    local ok, err = G.pcall(vanilla_place, { [p.name] = { count = 1 } }, add_fn, zero_margin_layouts(obj_layout),
+        populating_tile, 0, topology, mw, mh)
+    G.Ocean_SetWorldForOceanGen(ws)
+    if ok and counter.n > 0 then
+        log("%s at %d,%d (%s, score %.2f)", p.name, (x0 + x1) / 2, (y0 + y1) / 2, p.how, p.mean)
+        return true
+    end
+    local nonvoid, reserved = 0, 0
+    for yy = y0, y1 do
+        for xx = x0, x1 do
+            if ws:GetTile(xx, yy) ~= populating_tile then nonvoid = nonvoid + 1 end
+            if ws:IsTileReserved(xx, yy) then reserved = reserved + 1 end
+        end
+    end
+    log("%s: placing failed (%s; square has %d other tiles, %d reserved), left to vanilla",
+        p.name, ok and "no position" or tostring(err), nonvoid, reserved)
+    return false
+end
 
 -- Join forests that sit next to each other into one. Each forest's turf is a rounded blob
 -- inside its square, so a ring of open water separates neighbours. Void tiles in a lens between
 -- them become waterlog turf: distance to forest A plus distance to forest B at most the gap
--- between the two plus BRIDGE_WIDTH.
+-- between the two plus BRIDGE_WIDTH. Inside each forest's own (reserved) square that includes the
+-- void and the coastal ring its layout draws around the turf; elsewhere reserved tiles are left alone.
 local BRIDGE_WIDTH = 16
 local function bridge_forests(ws, forests)
     local WL, IMP = G.WORLD_TILES.OCEAN_WATERLOG, G.WORLD_TILES.IMPASSABLE
@@ -450,7 +516,12 @@ local function bridge_forests(ws, forests)
                     local cand, gap = {}, math.huge
                     for y = y0, y1 do
                         for x = x0, x1 do
-                            if ws:GetTile(x, y) == IMP and not ws:IsTileReserved(x, y) then
+                            local own = (x >= ax0 and x <= ax1 and y >= ay0 and y <= ay1)
+                                or (x >= bx0 and x <= bx1 and y >= by0 and y <= by1)
+                            local t = ws:GetTile(x, y)
+                            -- the forest layouts ring their turf with coastal tiles of their own
+                            if (t == IMP and (own or not ws:IsTileReserved(x, y)))
+                                or (own and t ~= WL and G.IsOceanTile(t)) then
                                 local s = dist(ta, x, y) + dist(tb, x, y)
                                 cand[#cand + 1] = { x, y, s }
                                 if s < gap then gap = s end
@@ -471,78 +542,168 @@ local function bridge_forests(ws, forests)
     if total > 0 then log("joined the Waterlogged forests with %d tiles of waterlog turf", total) end
 end
 
-local function place_all(prefill, add_fn, obj_layout, topology, mw, mh)
-    local ws = G.WorldSim
-    local m = analyse(ws)
-    local pieces = piece_list(mw, prefill)
-    local placed = plan(m, obj_layout, pieces)
-    local zl = zero_margin_layouts(obj_layout)
-    local used = {}
-    local forests = {}
+-- Per generation attempt; reset at every prefill call (forest_map retries Generate).
+local state = nil
 
-    for _, p in ipairs(placed) do
-        if p.failed then
-            log("%s: no square fits, left to vanilla", p.name)
-        else
-            local x0, y0 = p.x + p.margin, p.y + p.margin
-            local counter = { n = 0 }
-            G.Ocean_SetWorldForOceanGen(square_world(ws, x0 - SLACK, y0 - SLACK, x0 + p.side - 1 + SLACK, y0 + p.side - 1 + SLACK, counter))
-            local ok, err = G.pcall(vanilla_place, { [p.name] = { count = 1 } }, add_fn, zl,
-                G.WORLD_TILES.IMPASSABLE, 0, topology, mw, mh)
-            G.Ocean_SetWorldForOceanGen(ws)
-            if ok and counter.n > 0 then
-                local from = p.from or p.name
-                used[from] = (used[from] or 0) + 1
-                moved[p.key] = true
-                if p.key == "waterlogged" then
-                    forests[#forests + 1] = { cx = x0, cy = y0, side = p.side }
-                end
-                log("%s at %d,%d (%s, score %.2f)", p.name, x0 + p.side / 2, y0 + p.side / 2, p.how, p.mean)
-            else
-                local nonvoid, reserved = 0, 0
-                for yy = y0 - SLACK, y0 + p.side - 1 + SLACK do
-                    for xx = x0 - SLACK, x0 + p.side - 1 + SLACK do
-                        if ws:GetTile(xx, yy) ~= G.WORLD_TILES.IMPASSABLE then nonvoid = nonvoid + 1 end
-                        if ws:IsTileReserved(xx, yy) then reserved = reserved + 1 end
-                    end
-                end
-                log("%s: placing failed (%s; square has %d non-void, %d reserved tiles), left to vanilla",
-                    p.name, ok and "no position" or tostring(err), nonvoid, reserved)
-            end
-        end
-    end
+local function new_state()
+    return { counts = {}, used = {}, rooms = {}, placed = {}, turf = {}, forests = {} }
+end
 
-    if GIANT_WATERLOG and #forests > 1 then bridge_forests(ws, forests) end
-
-    -- what vanilla still places by itself in the prefill call
+-- what vanilla still places by itself in the prefill call: counts read once, minus what this
+-- mod placed (also after an error part-way through)
+local function prefill_rest(set_pieces)
     local rest = {}
-    for k, v in pairs(prefill) do
-        if used[k] then
-            local n = G.FunctionOrValue(type(v) == "table" and v.count or v) or 1
-            if n - used[k] > 0 then rest[k] = { count = n - used[k] } end
-        else
+    for k, v in pairs(set_pieces) do
+        local n = state.counts[k]
+        if n == nil then
             rest[k] = v
+        elseif n - (state.used[k] or 0) > 0 then
+            rest[k] = { count = n - (state.used[k] or 0) }
         end
     end
     return rest
 end
 
-local DROP = {
-    moonquay = { "MonkeyIsland", "MonkeyIslandSmall" },
-    pearl = { "HermitcrabIsland" },
-    whirlpool = { "OceanWhirlBigPortal" },
-    crabking = { "CrabKing" },
-}
+local function prefill(set_pieces, add_fn, obj_layout, topology, mw, mh)
+    local ws = G.WorldSim
+    for k, v in pairs(set_pieces) do state.counts[k] = eval_count(v) end
+    local m = analyse(ws)
+    local placed = plan(m, obj_layout, piece_list(mw, state.counts))
 
-local function without_moved(set_pieces)
-    local drop = {}
-    for key, names in pairs(DROP) do
-        if moved[key] then for _, n in ipairs(names) do drop[n] = true end end
+    for _, p in ipairs(placed) do
+        if p.failed then
+            log("%s: no square fits, left to vanilla", p.name)
+        elseif p.room then
+            -- placed later, from its room; keep its square free until then
+            state.rooms[p.key] = p
+            local x0, y0, x1, y1 = free_square(p)
+            for yy = y0, y1 + 1 do
+                for xx = x0, x1 + 1 do ws:ReserveTile(xx, yy) end
+            end
+        elseif place_planned(ws, p, add_fn, obj_layout, G.WORLD_TILES.IMPASSABLE, nil, topology, mw, mh) then
+            state.used[p.from] = (state.used[p.from] or 0) + 1
+            if p.key == "waterlogged" then
+                local x0, y0 = p.x + p.margin, p.y + p.margin
+                state.forests[#state.forests + 1] = { cx = x0, cy = y0, side = p.side }
+            end
+            state.placed[#state.placed + 1] = p
+        end
     end
-    if G.next(drop) == nil then return set_pieces end
+
+    if GIANT_WATERLOG and #state.forests > 1 then bridge_forests(ws, state.forests) end
+
+    -- remember the waterlog and brine turf: the ocean conversion's ground fill writes coastal
+    -- tiles over any non-land tile on an 8-tile lattice up to 25 tiles from shore
+    local WL, BP = G.WORLD_TILES.OCEAN_WATERLOG, G.WORLD_TILES.OCEAN_BRINEPOOL
+    local saved = {}
+    local seen = {}
+    local w = ws:GetWorldSize()
+    for _, p in ipairs(state.placed) do
+        local x0, y0, x1, y1 = free_square(p)
+        local pad = p.key == "waterlogged" and BRIDGE_WIDTH or 1
+        for yy = y0 - pad, y1 + pad do
+            for xx = x0 - pad, x1 + pad do
+                local i = yy * w + xx
+                if not seen[i] then
+                    seen[i] = true
+                    local t = ws:GetTile(xx, yy)
+                    if t == WL or t == BP then saved[#saved + 1] = { xx, yy, t } end
+                end
+            end
+        end
+    end
+    state.turf = saved
+end
+
+-- Remove ocean clutter that earlier room passes dropped inside a room piece's square (kelp,
+-- driftwood, sea stacks...). In vanilla these pieces sit on rough ocean, which those passes skip.
+local function clear_square(entities, p, w, h)
+    local x0, y0, x1, y1 = free_square(p)
+    x1, y1 = x1 + 1, y1 + 1
+    local removed = 0
+    for _, list in pairs(entities) do
+        for i = #list, 1, -1 do
+            local e = list[i]
+            if e.x and e.z then
+                local tx, ty = e.x / 4 + w / 2, e.z / 4 + h / 2
+                if tx >= x0 and tx < x1 + 1 and ty >= y0 and ty < y1 + 1 then
+                    table.remove(list, i)
+                    removed = removed + 1
+                end
+            end
+        end
+    end
+    return removed
+end
+
+-- room scan: each room's count for the room layouts read once, a copy of the room list with
+-- those counts as numbers and one of each planned piece taken out, and the pieces to place
+local function scan_rooms(ocean_contents)
+    -- each room's count for the room layouts, read once
+    local found = {}  -- layout name -> { n = count, tile = room's ocean tile }
     local copy = {}
-    for k, v in pairs(set_pieces) do if not drop[k] then copy[k] = v end end
-    return copy
+    for i, room in ipairs(ocean_contents) do
+        local csl = room.data and room.data.contents and room.data.contents.countstaticlayouts
+        local touched = false
+        if csl then
+            for _, name in ipairs(ROOM_LAYOUTS) do
+                if csl[name] ~= nil and found[name] == nil then
+                    found[name] = { n = eval_count(csl[name]), tile = room.data.value, room = i }
+                    touched = true
+                end
+            end
+        end
+        copy[i] = room
+        if touched then
+            local newcsl = {}
+            for k, v in pairs(csl) do newcsl[k] = v end
+            for _, name in ipairs(ROOM_LAYOUTS) do
+                if found[name] and found[name].room == i then newcsl[name] = found[name].n end
+            end
+            local contents = {}
+            for k, v in pairs(room.data.contents) do contents[k] = v end
+            contents.countstaticlayouts = newcsl
+            local data = {}
+            for k, v in pairs(room.data) do data[k] = v end
+            data.contents = contents
+            copy[i] = { data = data }
+        end
+    end
+
+    -- take one of each planned piece out of its room
+    local take = {}
+    for _, p in pairs(state.rooms) do
+        local f = found[p.name]
+        if f and f.n >= 1 then
+            take[#take + 1] = { p = p, tile = f.tile }
+            -- only the copied room that owns the name is changed; the originals stay as they are
+            local csl = copy[f.room].data.contents.countstaticlayouts
+            csl[p.name] = (f.n > 1) and (f.n - 1) or nil
+        end
+    end
+
+    return copy, take
+end
+
+local function place_room_piece(t, entitiesOut, width, height, min_dist, topology)
+    local ws = G.WorldSim
+    local obj_layout = G.require("map/object_layout")
+    local add_fn = {
+        fn = function(prefab, points_x, points_y, idx, out, w, h, prefab_list, prefab_data, rand_offset)
+            G.PopulateWorld_AddEntity(prefab, points_x[idx], points_y[idx], t.tile, out, w, h, prefab_list, prefab_data, rand_offset)
+        end,
+        args = { entitiesOut = entitiesOut, width = width, height = height, rand_offset = true, debug_prefab_list = {} },
+    }
+    local ok, placed = G.pcall(function()
+        local removed = clear_square(entitiesOut, t.p, width, height)
+        if removed > 0 then log("cleared %d ocean props from %s's square", removed, t.p.name) end
+        return place_planned(ws, t.p, add_fn, obj_layout, t.tile, t.tile, topology, width, height)
+    end)
+    G.Ocean_SetWorldForOceanGen(ws)
+    if not ok then log("error placing %s: %s", t.p.name, tostring(placed)) end
+    if not (ok and placed) then
+        vanilla_place({ [t.p.name] = { count = 1 } }, add_fn, obj_layout, t.tile, min_dist, topology, width, height)
+    end
 end
 
 ---------------------------------------------------------------------------
@@ -581,20 +742,53 @@ end
 ---------------------------------------------------------------------------
 
 G.Ocean_PlaceSetPieces = function(set_pieces, add_fn, obj_layout, populating_tile, min_dist, topology, mw, mh, ...)
-    local WT = G.WORLD_TILES
-    if populating_tile == WT.IMPASSABLE then
-        moved = {}
+    if populating_tile == G.WORLD_TILES.IMPASSABLE then
+        state = new_state()
         if DEBUG_MAP then print("GWGT pre"); dump_map("pre") end
-        local ok, rest = G.pcall(place_all, set_pieces or {}, add_fn, obj_layout, topology, mw, mh)
-        if ok then
-            set_pieces = rest
-        else
-            log("error, vanilla placement kept: %s", tostring(rest))
-            moved = {}
-        end
-    elseif set_pieces ~= nil and (populating_tile == WT.OCEAN_SWELL or populating_tile == WT.OCEAN_ROUGH) then
-        if DEBUG_MAP and populating_tile == WT.OCEAN_ROUGH then dump_map("post") end
-        set_pieces = without_moved(set_pieces)
+        set_pieces = set_pieces or {}
+        local ok, err = G.pcall(prefill, set_pieces, add_fn, obj_layout, topology, mw, mh)
+        if not ok then log("error at the prefill call: %s", tostring(err)) end
+        set_pieces = prefill_rest(set_pieces)
+    elseif DEBUG_MAP and populating_tile == G.WORLD_TILES.OCEAN_ROUGH then
+        dump_map("post")
     end
     return vanilla_place(set_pieces, add_fn, obj_layout, populating_tile, min_dist, topology, mw, mh, ...)
+end
+
+local vanilla_convert = G.Ocean_ConvertImpassibleToWater
+G.Ocean_ConvertImpassibleToWater = function(width, height, data, ...)
+    local r = vanilla_convert(width, height, data, ...)
+    if state and #state.turf > 0 then
+        local ok, err = G.pcall(function()
+            local ws = G.WorldSim
+            local restored = 0
+            for _, t in ipairs(state.turf) do
+                local cur = ws:GetTile(t[1], t[2])
+                if cur ~= t[3] and G.IsOceanTile(cur) then
+                    ws:SetTile(t[1], t[2], t[3])
+                    restored = restored + 1
+                end
+            end
+            if restored > 0 then log("restored %d waterlog and brine tiles after the ocean fill", restored) end
+        end)
+        if not ok then log("error restoring turf: %s", tostring(err)) end
+    end
+    return r
+end
+
+local vanilla_populate = G.PopulateOcean
+G.PopulateOcean = function(spawnFn, entitiesOut, width, height, ocean_contents, choices, min_dist, topology, ...)
+    if state == nil or ocean_contents == nil or G.next(state.rooms) == nil then
+        return vanilla_populate(spawnFn, entitiesOut, width, height, ocean_contents, choices, min_dist, topology, ...)
+    end
+    local ok, copy, take = G.pcall(scan_rooms, ocean_contents)
+    state.rooms = {}
+    if not ok then
+        log("error reading the ocean rooms, vanilla placement kept: %s", tostring(copy))
+        return vanilla_populate(spawnFn, entitiesOut, width, height, ocean_contents, choices, min_dist, topology, ...)
+    end
+    vanilla_populate(spawnFn, entitiesOut, width, height, copy, choices, min_dist, topology, ...)
+    for _, t in ipairs(take) do
+        place_room_piece(t, entitiesOut, width, height, min_dist, topology)
+    end
 end

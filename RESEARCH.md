@@ -165,34 +165,34 @@ Next: port the scorer to `modworldgenmain.lua`, place each piece through the pro
 
 ## Implementation: `modworldgenmain.lua`
 
-The bay and crossing placement now runs in the mod, at the prefill call of `Ocean_PlaceSetPieces`.
+The bay and crossing placement runs in the mod. It hooks three globals that `map/forest_map.lua` calls in order: `Ocean_PlaceSetPieces` (the prefill call, before the void becomes ocean), `Ocean_ConvertImpassibleToWater`, then `PopulateOcean`.
 
-1. Score the pre-ocean tile grid: land blobs of 500 tiles or more, void reachable from the border, and for 8 directions the first big land blob along the ray (one sweep per direction). Bay score: share of directions with land within 40 tiles. Crossing score: share of the 4 opposite pairs whose first hits are different land masses, rays up to 80 tiles. (The prototype used 16 rays.)
-2. Plan every piece in order, with summed-area tables for the square searches.
-3. Place each piece with the original `Ocean_PlaceSetPieces`, through a world proxy that reports every tile outside the planned square as reserved, and a layout loader that sets the layout's own `min_dist_from_land` to 0 (the planned square already carries the margin).
-4. Take placed pieces out of vanilla's lists: the prefill counts drop, and the `OceanSwell` and `OceanRough` calls lose `CrabKing`, `HermitcrabIsland`, `MonkeyIsland`/`MonkeyIslandSmall` and `OceanWhirlBigPortal`.
-5. Join forests that ended up side by side: void tiles where (distance to forest A) + (distance to forest B) is at most the gap between them plus 16 become `OCEAN_WATERLOG`.
+1. **Prefill call.** Score the pre-ocean tile grid: land blobs of 500 tiles or more, void reachable from the border, and for 8 directions the first big land blob along the ray (one sweep per direction). Bay score: share of directions with land within 40 tiles. Crossing score: share of the 4 opposite pairs whose first hits are different land masses, rays up to 80 tiles. Plan a square for every piece (summed-area tables). Place the prefill pieces (Waterlogged forests, salt ponds) now, with the original `Ocean_PlaceSetPieces`, through a world proxy that reports every tile outside the planned square as reserved, and a layout loader that sets the layout's own `min_dist_from_land` to 0 (the planned square already carries the margin). Reserve the squares of the room pieces. Join forests side by side with waterlog turf. Hand vanilla the prefill counts minus what was placed; each count is read once.
+2. **After the ocean conversion.** Its ground fill writes `OCEAN_COASTAL` on an 8-tile lattice up to 25 tiles from every shore, over any non-land tile, so it punches holes in waterlog and brine turf. The mod saves that turf at the prefill call and writes it back here.
+3. **`PopulateOcean`.** Moon Quay, Pearl's island, Crab King and the Whirlpool come from the ocean rooms. The mod reads each room's count for them once, hands vanilla a copy of the room list with one of each planned piece taken out, runs vanilla, then places those pieces into their planned squares. Earlier room passes can drop kelp, driftwood, sea stacks and the like into those squares (vanilla puts these pieces on rough ocean, which those passes skip); the mod removes them first. A world whose rooms don't list a piece, such as the classic task set, gets none, as in vanilla. A piece that can't be placed in its square is placed the vanilla way.
+
+Waterlogged forests stay `Waterlogged1`, the vanilla prefill layout with 3 Great Tree Trunks each; `Waterlogged2` to `4` have fewer.
 
 Vanilla quirks it has to work around:
 
 - `findLayoutPositions` skips `size + 1` tiles past a square whose right-hand corners fail. With a single legal position the scan can jump over it, so each piece gets 2 tiles of slack around its square, and the plan adds them to the margin.
 - The same scan walks x modulo the usable width. A jump across the wrap lands at the left edge plus the overflow, so a square must start at least its own width plus the slack right of the left edge (x 16). y steps one row at a time.
-- `ReserveAndPlaceLayout` writes tiles at `position + column`, one tile past the square `PlaceOceanLayout` reserves. Forests joining the giant one keep 3 tiles between cores (slack plus that shift).
+- `ReserveAndPlaceLayout` writes tiles at `position + column`, one tile past the square `PlaceOceanLayout` reserves. The plan adds 1 more tile to every margin, and forests joining the giant one keep 3 tiles between cores.
+- The Waterlogged layouts ring their turf with coastal tiles of their own, so the forest bridge also repaints those inside each forest's square.
 - `modworldgenmain.lua` also runs in the main sim, where `Ocean_PlaceSetPieces` doesn't exist; the file returns early there. The mod environment has no `next` or `rawget`; use `GLOBAL`.
 
 Analysis and placement take 4 to 7 seconds per generation attempt on a laptop (x86, native).
 
 ### Test results
 
-Local dedicated server, build 765779, `world_size = "medium"`, `loop = "never"`, [test/](test) scripts. A fix went in after each batch; the last batches:
+Local dedicated server, build 765779, `world_size = "medium"`, `loop = "never"`, [test/](test) scripts; `check.py` asserts one each of `monkeyqueen`, `hermithouse_construction1`, `oceanwhirlbigportal` and `crabking_spawner`, 9 `watertree_pillar`, and docks 12 tiles or more from land.
 
-- 9 worlds (forest bridge width 6): every world had all 15 pieces placed by the mod, the forests joined, and exactly one each of `monkeyqueen`, `hermithouse_construction1`, `oceanwhirlbigportal` and `crabking_spawner`. Distance from land that existed before placement: Moon Quay's queen 26 to 29 tiles, the closest dock post 14 to 17, Pearl's house 18 to 24, Crab King 14 to 17.
-- 3 worlds with the bridge width at 16: all placed, forests joined into one blob.
-- 4 worlds with Uncompromising Mode (2039181790) or with `giant_waterlogged` off: the same, and the forests joined only with the option on.
-- Before the slack went from 1 to 2 tiles, 1 placement in about 135 still failed and fell back to vanilla; none since, in 16 worlds.
+- 15 worlds after the round-1 review fixes (6 of them with Uncompromising Mode): all pass. Docks 14 to 18 tiles from land that existed before placement, Moon Quay's queen 25 to 30, Pearl's house 19 to 24, Crab King 15 to 18.
+- Giant forest, last 6 worlds: one waterlog area of 1,800 to 2,860 tiles in all of them; in 2 the third forest found no room alongside and stands apart (480 tiles).
+- Classic task set: none of the four room pieces, as in vanilla.
 - Retries (`PANIC: missing required prefab`) all named land pieces: `junk_pile_big`, `sculpture_bishop`, `statueglommer`, `balatro_machine`, `charlie_stage_post`. Vanilla runs without the mod fail on the same ones; the mod runs after all land is placed.
 
-Not tested yet: a generated world played in game (Moon Quay's docks walkable, pirates, Crab King's fight in a bay, Pearl's Scion arena), ARM under box64 timing, and the caves shard (it has no ocean; the hook does nothing there).
+Not tested yet: a generated world played in game (Moon Quay's docks walkable, pirates, Crab King's fight in a bay, Pearl's Scion arena), ARM under box64 timing, and the caves shard (it has no ocean; the hooks do nothing there).
 
 ## Plan: reject bad layouts
 
