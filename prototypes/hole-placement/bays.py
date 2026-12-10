@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""bays.py <dir/> <tag>...: score void tiles by how surrounded by land they are, place pieces in the best spots."""
+import sys
+from collections import deque
+import numpy as np
+from PIL import Image, ImageDraw
+import render
+
+R = 40          # ray length, tiles
+DIRS = 16
+EDGE = 16       # vanilla keeps ocean pieces 16 tiles off the border
+GAP = 6         # minimum water between two placed pieces
+MIN_LAND = 500  # land blobs smaller than this don't count (tiny islands)
+# name, layout side, margin to land, colour; placed in this order
+# sea: must be in water connected to the open ocean; keep: name -> min tiles away from those pieces
+SEA = {"MoonQuay", "CrabKing", "Whirlpool"}
+KEEP = {"Whirlpool": (("MoonQuay", "Pearl"), 30)}
+PIECES = [("MoonQuay", 27, 5, (255, 40, 40)), ("Pearl", 20, 0, (255, 120, 200)),
+          ("CrabKing", 10, 8, (255, 230, 0)), ("Whirlpool", 10, 5, (255, 150, 0)),
+          ("Waterlogged", 30, 5, (0, 255, 120)), ("Waterlogged", 30, 5, (0, 255, 120)),
+          ("Waterlogged", 30, 5, (0, 255, 120)),
+          ("Salt", 14, 5, (255, 255, 255)), ("Salt", 22, 5, (255, 255, 255)), ("Salt", 20, 5, (255, 255, 255))]
+
+
+def big_land(pre):
+    land = pre == "L"
+    h, w = land.shape
+    lab = np.zeros((h, w), int); out = np.zeros((h, w), bool); n = 0
+    for sy in range(h):
+        for sx in range(w):
+            if land[sy, sx] and not lab[sy, sx]:
+                n += 1; lab[sy, sx] = n; q = deque([(sy, sx)]); cells = [(sy, sx)]
+                while q:
+                    y, x = q.popleft()
+                    for ny, nx in ((y + 1, x), (y - 1, x), (y, x + 1), (y, x - 1)):
+                        if 0 <= ny < h and 0 <= nx < w and land[ny, nx] and not lab[ny, nx]:
+                            lab[ny, nx] = n; q.append((ny, nx)); cells.append((ny, nx))
+                if len(cells) >= MIN_LAND:
+                    ys, xs = zip(*cells); out[ys, xs] = True
+    return out
+
+
+def enclosure(land):
+    h, w = land.shape
+    score = np.zeros((h, w), float)
+    for k in range(DIRS):
+        a = 2 * np.pi * k / DIRS
+        hit = np.zeros((h, w), bool)
+        for s in range(1, R + 1):
+            dy, dx = int(round(np.sin(a) * s)), int(round(np.cos(a) * s))
+            sh = np.zeros((h, w), bool)
+            ys0, ys1 = max(0, -dy), min(h, h - dy); xs0, xs1 = max(0, -dx), min(w, w - dx)
+            sh[ys0:ys1, xs0:xs1] = land[ys0 + dy:ys1 + dy, xs0 + dx:xs1 + dx]
+            hit |= sh
+        score += hit
+    return score / DIRS
+
+
+def integral(a):
+    return np.pad(a, ((1, 0), (1, 0))).cumsum(0).cumsum(1)
+
+
+def boxsum(I, S):
+    return I[S:, S:] - I[:-S, S:] - I[S:, :-S] + I[:-S, :-S]
+
+
+def place(tag):
+    m = render.load_maps(tag)
+    pre, post = m["pre"], m["post"]
+    h, w = pre.shape
+    void = pre == "#"
+    land = big_land(pre)
+    score = enclosure(land)
+    score[~void] = 0
+    free = void.copy()
+    free[:EDGE, :] = free[-EDGE:, :] = False; free[:, :EDGE] = free[:, -EDGE:] = False
+    seen, _ = render.holes(pre)
+    outer = seen == -1
+    placed = []
+    for name, side, margin, col in PIECES:
+        S = side + 2 * margin
+        cand = free & outer if name in SEA else free.copy()
+        if name in KEEP:
+            others, dist = KEEP[name]
+            for n2, p2 in placed:
+                if n2 in others and p2:
+                    x2, y2, S2 = p2[0], p2[1], p2[2]
+                    cand[max(0, y2 - dist):y2 + S2 + dist, max(0, x2 - dist):x2 + S2 + dist] = False
+        If, Is = integral(cand.astype(int)), integral(score)
+        ok = boxsum(If, S) == S * S
+        if not ok.any():
+            placed.append((name, None)); continue
+        mean = np.where(ok, boxsum(Is, S) / (S * S), -1)
+        y, x = np.unravel_index(np.argmax(mean), mean.shape)
+        placed.append((name, (x, y, S, mean[y, x], col)))
+        g = GAP
+        free[max(0, y - g):y + S + g, max(0, x - g):x + S + g] = False
+    # draw: post map, enclosure heat on water, proposed squares
+    img = np.zeros((h, w, 3), np.uint8)
+    for k, c in render.COL.items():
+        img[post == k] = c
+    heat = (score * 255).astype(np.uint8)
+    wat = post != "L"
+    img[wat, 0] = np.maximum(img[wat, 0], (heat[wat] * 0.8).astype(np.uint8))
+    sc = 2
+    im = Image.fromarray(img).resize((w * sc, h * sc), Image.NEAREST)
+    d = ImageDraw.Draw(im)
+    for name, p in placed:
+        if p:
+            x, y, S, s, col = p
+            d.rectangle([x * sc, y * sc, (x + S) * sc, (y + S) * sc], outline=col, width=3)
+            d.text((x * sc + 4, y * sc + 4), f"{name} {s:.2f}", fill=col)
+    im.save(render.OUT + tag + "_bays.png")
+    print(tag, " ".join(f"{n}={'none' if p is None else f'{p[3]:.2f}'}" for n, p in placed))
+
+
+if __name__ == "__main__":
+    render.OUT = sys.argv[1]
+    for t in sys.argv[2:]:
+        place(t)

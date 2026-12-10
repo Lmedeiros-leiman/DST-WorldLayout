@@ -146,6 +146,20 @@ Open:
 - Pearl's tasks need fishing and boats; a lake has only coastal tiles. Not checked in play.
 - One world in ten is a thin result. Rerolling until a world has a big hole would cost about 25 seconds per try on a laptop for a medium world.
 
+## Pieces in bays and channels
+
+Closed holes are rare and small, but almost every world has bays and channels: water with land on several sides, often between two land masses. Players cross that water anyway. Vanilla never uses it for these pieces, because it only places them on rough ocean, which starts far from every coast.
+
+Score: for each void tile at the prefill call, cast 16 rays up to 40 tiles and count the share that hit land (land blobs of 500 tiles or more, so small islands don't count). 1.0 means fully enclosed, about 0.5 means a deep bay or a channel, 0 means open sea. Then each piece takes the free square (layout side plus margin, 16 tiles off the border, 6 tiles from other pieces) with the highest mean score, in this order: Moon Quay, Pearl's island, Crab King, the Giant Whirlpool, three Waterlogged forests, three salt ponds. Rules on top:
+
+- Moon Quay, Crab King and the Whirlpool must be in water connected to the open ocean (they're boat content). Pearl may sit in a lake.
+- Crab King gets 8 tiles of fight room on each side; without it, it always took a 10-tile inland pond.
+- The Whirlpool keeps at least 30 tiles from Moon Quay and Pearl, since it swallows boats.
+
+Tested offline only ([prototypes/hole-placement/bays.py](prototypes/hole-placement/bays.py)) on the 19 saved prefill maps: it draws the proposed squares, it doesn't generate worlds. Every piece found a spot in all 19 worlds. Mean scores: Moon Quay 0.43 to 0.81 (deepest sea-connected bay), Pearl 0.72 to 0.98 (an inland lake or a bay near the middle), Crab King 0.57 to 0.77, the Whirlpool 0.60 to 0.87, Waterlogged forests and salt ponds 0.26 to 0.74 (coastal bays). Vanilla put most of those far offshore. I looked at the drawn maps for 8 of the 19.
+
+Next: port the scorer to `modworldgenmain.lua`, place each piece through the proxy world with every tile outside its chosen square reported as reserved, and generate worlds to check required prefabs, Moon Quay docks and Crab King's fight in a bay. Crab King normally comes from the `OceanSwell` room after the void becomes ocean; placing it at prefill is untested.
+
 ## Plan: reject bad layouts
 
 A server-side world-gen mod that scores each generated layout and rerolls bad ones. Vanilla content stays as it is; the mod only filters.
