@@ -191,7 +191,7 @@ Local dedicated server, build 765779, `world_size = "medium"`, `loop = "never"`,
 - 9 worlds after the round-2 fixes (3 with Uncompromising Mode): all pass. Docks 15 to 18 tiles from land that existed before placement, Moon Quay's queen 25 to 31, Pearl's house 19 to 23, Crab King 15 to 18. The three forests formed one waterlog area of 2,500 to 3,170 tiles in 8; in 1 the third stood apart.
 - Every room piece forced to fail its planned square: vanilla's fallback placed all four and the world generated on the first attempt.
 - Classic task set: none of the four room pieces, as in vanilla.
-- Retries (`PANIC: missing required prefab`) all named land pieces: `junk_pile_big`, `sculpture_bishop`, `statueglommer`, `balatro_machine`, `charlie_stage_post`, `terrariumchest`. Vanilla runs without the mod fail on the same ones; the mod runs after all land is placed.
+- Retries (`PANIC: missing required prefab`) all named land pieces: vanilla `junk_pile_big`, `sculpture_bishop`, `statueglommer`, `balatro_machine`, `charlie_stage_post`, `terrariumchest`, and with Uncompromising Mode its `riceplantspawnerlarge` (layout `ricepatchlarge1` in its `densericepatch` room) and `wixie_clock` (land puzzle rooms). Vanilla runs without this mod fail on the same vanilla ones; `forest_map` populates all land (`PopulateVoronoi`) before any ocean step this mod hooks.
 
 Not tested yet: a generated world played in game (Moon Quay's docks walkable, pirates, Crab King's fight in a bay, Pearl's Scion arena), ARM under box64 timing, and the caves shard (it has no ocean; the hooks do nothing there).
 
