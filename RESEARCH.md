@@ -92,7 +92,7 @@ Tested on a local dedicated server, build 765779, with a second mod as a control
 - Option on: `mods_info` lists only the control mod, and the mod's folder name and title appear nowhere in the body.
 - Option off: `mods_info` lists both.
 
-Not hidden: the server log, and Klei's metrics event (`dst.metrics.klei.com`), which lists every loaded mod folder. Players see neither. Not checked: the in-game player list's mod line (`TheNet:GetServerModsDescription()`), which the client reads from the server; it most likely comes from the same listing.
+Not hidden: the server log, and Klei's metrics event (`dst.metrics.klei.com`), which lists every loaded mod folder. Players see neither. Not checked: the in-game player list's mod line (`TheNet:GetServerModsDescription()`), which the client reads from the server; it most likely comes from the same listing. Also not checked: a server where this is the only mod probably still flags itself as modded (`AreServerModsEnabled()` isn't wrapped) with an empty mod list.
 
 ## Plan: reject bad layouts
 
