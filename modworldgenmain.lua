@@ -879,6 +879,14 @@ local EXTRA_MAX = 14
 -- variants: Waterlogged3 20 tiles with 2 Great Tree trunks, Waterlogged4 15 with 2 and no
 -- Knobbly trees, Waterlogged2 25 with 3)
 local MINOR_POOL = { { "Waterlogged3", 2 }, { "Waterlogged4", 1 }, { "Waterlogged2", 1 } }
+-- the random props vanilla's ocean rooms scatter (distributeprefabs in map/rooms/forest/
+-- terrain_ocean.lua): the only entities an extra's square is cleared of. Anything else there
+-- (another mod's markers, say) stays.
+local RANDOM_PROPS = {
+    bullkelp_plant = true, driftwood_log = true, messagebottle = true, seastack = true,
+    boat_otterden = true, seastack_spawner_rough = true, seastack_spawner_swell = true,
+    waterplant_spawner_rough = true, oceanfish_shoalspawner = true, wobster_den_spawner_shore = true,
+}
 -- big things that make a stretch of ocean not empty (scattered kelp and barnacles don't)
 local LANDMARKS = {
     "monkeyqueen", "hermithouse_construction1", "crabking_spawner", "oceanwhirlbigportal",
@@ -941,8 +949,10 @@ local function place_extras(entitiesOut, width, height, topology)
     -- the minor forests take the first (emptiest) spots
     local minor = {}
     for k = 1, MINOR_WATERLOG do minor[k] = pick(MINOR_POOL) end
-    local total = EXTRA_MAX + #minor
-    local placed = 0
+    -- the small forests come on top of EXTRA_MAX
+    local nminor = #minor
+    local total = EXTRA_MAX + nminor
+    local placed, full = 0, false
     for _ = 1, total * 2 do
         if placed >= total then break end
         -- the emptiest tile left
@@ -954,7 +964,7 @@ local function place_extras(entitiesOut, width, height, topology)
                 if v > best and G.IsOceanTile(ws:GetTile(x, y)) then best, bi = v, i end
             end
         end
-        if bi == nil or best < EXTRA_CLEAR then break end
+        if bi == nil or best < EXTRA_CLEAR then full = true; break end
         local cx, cy = bi % w, math.floor(bi / w)
         local name = minor[1] or pick(EXTRA_POOL)
         local side = layout_side(obj_layout, name)
@@ -995,7 +1005,8 @@ local function place_extras(entitiesOut, width, height, topology)
             -- the random props that were on the square go (spawner props stay where there are
             -- few of them: some, like the barnacles', feed a required prefab)
             for prefab, list in pairs(entitiesOut) do
-                local keep = prefab:find("spawner", 1, true) and (marks[prefab] or 0) <= 3
+                local keep = not RANDOM_PROPS[prefab]
+                    or (prefab:find("spawner", 1, true) and (marks[prefab] or 0) <= 3)
                 if not keep then
                     for k = math.min(#list, marks[prefab] or 0), 1, -1 do
                         local e = list[k]
@@ -1019,6 +1030,8 @@ local function place_extras(entitiesOut, width, height, topology)
             end
         end
     end
+    log("extras: %d placed, %d of %d small forests%s", placed, nminor - #minor, nminor,
+        full and "; no empty ocean left" or "")
 end
 
 ---------------------------------------------------------------------------
