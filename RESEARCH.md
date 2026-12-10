@@ -106,7 +106,7 @@ Idea: allow the `loop` setting, and when the mainland encloses water, put a land
 
 Method: a prototype `modworldgenmain.lua` on a local dedicated server. It wraps `Ocean_PlaceSetPieces`. At the prefill call (`populating_tile` is `IMPASSABLE`, before the void becomes ocean), every void tile that a flood fill from the map border can't reach is part of a hole. For each hole it logs the tile count and the largest square of hole tiles. That square is what limits placement, because `findLayoutPositions` needs a full square of the layout side plus `2 × min_dist_from_land`.
 
-Largest square per hole, across all 19 worlds:
+Largest square per hole of 20 tiles or more, across all 19 worlds (the final attempts also had 158 smaller pockets, squares 1 to 3):
 
 | Square side (tiles) | Holes |
 |---|---|
@@ -124,15 +124,15 @@ Worlds where at least one hole fits a piece (checked square in brackets):
 - Frostjaw's arena (13; `CheckForBadThingsInOceanArena` needs a 13 by 13 square of ocean): 2 of 19.
 - Any hole of 20 tiles or more: 17 of 19.
 
-So a world usually has a few small enclosed lakes, 3 to 11 tiles wide, and about one world in ten has one big enough for Pearl. With vanilla margins, small lakes fit no vanilla setpiece and not the Frostjaw arena either.
+So a world usually has a few small enclosed lakes, 2 to 11 tiles wide, and about one world in ten has one big enough for Pearl. With vanilla margins, small lakes fit no vanilla setpiece and not the Frostjaw arena either.
 
 The final map side also varied: 400, 411, 416 and 428 for `world_size = "medium"`. The 428 world gets the full Moon Quay, because the room's count functions compare `WorldSim:GetWorldSize()` with 425 after `ConvertToTileMap`.
 
 ### Placement test
 
-Same prototype, at the prefill call, before vanilla places its own prefill pieces. It takes holes largest square first and places the biggest piece that fits: `MonkeyIsland`, `MonkeyIslandSmall`, `HermitcrabIsland`, `Waterlogged1` to `4`, `BrinePool2`, `3`, `1`. It calls the original `Ocean_PlaceSetPieces` with a proxy world whose `IsTileReserved` also reports tiles outside that hole as reserved, and it detects success by counting `ReserveTile` calls through the proxy. Pieces placed this way come out of vanilla's own lists: the prefill counts drop, and the `OceanRough` call no longer gets `HermitcrabIsland` or the Moon Quay. Each piece is moved, never added.
+Same prototype, at the prefill call, before vanilla places its own prefill pieces. It takes holes largest square first and places the first piece that fits, in this priority order: `MonkeyIsland`, `MonkeyIslandSmall`, `HermitcrabIsland`, `Waterlogged1` to `4`, `BrinePool2`, `3`, `1`. (So Pearl beats a Waterlogged forest that would also fit.) It calls the original `Ocean_PlaceSetPieces` with a proxy world whose `IsTileReserved` also reports tiles outside that hole as reserved, and it detects success by counting `ReserveTile` calls through the proxy. Pieces placed this way come out of vanilla's own lists: the prefill counts drop, and the `OceanRough` call no longer gets `HermitcrabIsland` or the Moon Quay. Each piece is moved, never added.
 
-Result in 9 worlds: one hole qualified (square 27), and Pearl's island went into it, a lake next to the spawn point. The save had exactly one `hermithouse_construction1`. Moon Quay and the Giant Whirlpool stayed at their vanilla spots, and that generation needed no retry (no required-prefab panic). The other 8 worlds had only small holes and placed nothing.
+Result in 9 worlds: one hole qualified (square 27), and Pearl's island went into it, a lake next to the spawn point. The save had exactly one `hermithouse_construction1`. Moon Quay and the Giant Whirlpool stayed at their vanilla spots, and that generation needed no retry (no required-prefab panic). The other 8 worlds had only small holes and placed nothing. One of those 8 also placed Pearl (square 29) in an earlier attempt that vanilla then threw away for an unrelated required-prefab panic (`balatro_machine`, a land setpiece), so a lake world can still be lost to the vanilla retry. Only the Pearl branch has run; the Moon Quay, Waterlogged and salt pond branches are untested.
 
 Learned on the way:
 
