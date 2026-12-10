@@ -31,6 +31,15 @@ A piece that doesn't fit, or fails to place, is left to vanilla. A world whose o
 | `hide_from_server_list` | on | Leave the mod out of the server browser's mod list |
 | `debug_map` | off | Print the tile map to the server log (for the tests) |
 
+## Release
+
+| To | Run |
+|---|---|
+| Test | `test/gen.sh` then `test/check.py` (needs a local dedicated server; see [test/](test)) |
+| Build an upload | `tools/pack.sh`, upload `build/world-layout/` with `preview.png` as the Workshop preview, then `tools/pack.sh --record test` (or `live`) |
+
+Workshop item ids are in `workshop.ids`, every upload in `releases.txt`.
+
 ## More
 
 [RESEARCH.md](RESEARCH.md) has what the game scripts show, the measurements behind each rule, open questions, and a log of observed worlds. [test/](test) generates worlds on a local dedicated server and checks them.

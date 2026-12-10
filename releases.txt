@@ -1,0 +1,4 @@
+# Every upload to a Workshop item, newest last. Written by tools/pack.sh --record.
+# The newest line per channel is what that item has now.
+#
+# uploaded (UTC)       | channel | version | commit  | workshop id
