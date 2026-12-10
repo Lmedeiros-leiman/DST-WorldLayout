@@ -26,7 +26,7 @@ configuration_options = {
     {
         name = "giant_waterlogged",
         label = "One giant Waterlogged forest",
-        hover = "Place the Waterlogged forests side by side, so they grow into one big forest.",
+        hover = "Place the Waterlogged forests side by side, so they grow into one big forest, with kelp patches in its empty stretches.",
         options = {
             { description = "Yes", data = true },
             { description = "No", data = false },

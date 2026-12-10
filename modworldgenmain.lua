@@ -329,7 +329,8 @@ local function block(mask, w, h, x, y, S, g)
     end
 end
 
-local function plan(m, obj_layout, pieces)
+-- avoid: tiles the first forest may not use (a retry after a seed with no room around it)
+local function plan(m, obj_layout, pieces, avoid)
     local w, h = m.w, m.h
     local taken = {}  -- tiles no later piece may use (square + gap)
     local cores = {}  -- forest cores only, for the giant forest
@@ -361,6 +362,7 @@ local function plan(m, obj_layout, pieces)
                 local t = taken[i]
                 allowed[i] = m.void[i] and (not p.sea or m.outer[i]) and not blocked[i]
                     and (t == nil or (giant and t == "forest"))
+                    and not (forest and #forests == 0 and avoid and avoid[i])
             end
 
             -- leftmost top-left x for the wrap-around rule above
@@ -426,6 +428,40 @@ local function plan(m, obj_layout, pieces)
         else
             placed[#placed + 1] = { key = p.key, from = p.from, room = p.room, failed = true, name = p.layouts[1] }
         end
+    end
+    return placed
+end
+
+-- How a plan did: pieces that found no square, and forests that couldn't join the giant forest.
+local function plan_cost(placed)
+    local failed, loose, seed = 0, 0, nil
+    for _, p in ipairs(placed) do
+        if p.failed then
+            failed = failed + 1
+        elseif p.key == "waterlogged" then
+            if seed == nil then seed = p elseif p.how ~= "giant" then loose = loose + 1 end
+        end
+    end
+    return failed, loose, seed
+end
+
+-- The first forest takes the best bay, which may have no room around it: the next forest then
+-- can't join and starts a second forest elsewhere. Plan again with the first forest kept out of
+-- that square, a few times, and keep the plan that joins the most forests.
+local REPLANS = 4
+local function replan_forests(m, obj_layout, pieces, placed)
+    local failed, loose, seed = plan_cost(placed)
+    local avoid = {}
+    for _ = 1, REPLANS do
+        if loose == 0 or seed == nil then break end
+        block(avoid, m.w, m.h, seed.x, seed.y, seed.S, 0)
+        local again = plan(m, obj_layout, pieces, avoid)
+        local f2, l2, s2 = plan_cost(again)
+        if f2 <= failed and l2 < loose then
+            placed, failed, loose = again, f2, l2
+            log("replanned the forests: %d left apart", l2)
+        end
+        seed = s2
     end
     return placed
 end
@@ -613,7 +649,9 @@ local function prefill(set_pieces, add_fn, obj_layout, topology, mw, mh)
     local ws = G.WorldSim
     for k, v in pairs(set_pieces) do state.counts[k] = eval_count(v) end
     local m = analyse(ws)
-    local placed = plan(m, obj_layout, piece_list(mw, state.counts))
+    local pieces = piece_list(mw, state.counts)
+    local placed = plan(m, obj_layout, pieces)
+    if GIANT_WATERLOG then placed = replan_forests(m, obj_layout, pieces, placed) end
 
     for _, p in ipairs(placed) do
         if p.failed then
@@ -1038,8 +1076,78 @@ G.Ocean_ConvertImpassibleToWater = function(width, height, data, ...)
     return r
 end
 
--- after the rooms ran: the extras, then the debug map
+---------------------------------------------------------------------------
+-- Kelp in the giant forest: the turf that joins the forests has no trees on it. Its emptiest
+-- spots get kelp patches.
+---------------------------------------------------------------------------
+
+local KELP_CLEAR = 4      -- tiles from any Knobbly tree (and land)
+local KELP_PILLAR = 8     -- tiles from a Great Tree trunk (its canopy is wide)
+local KELP_SPACING = 8
+
+local function kelp_forest(entitiesOut, width, height)
+    local ws = G.WorldSim
+    local w, h = ws:GetWorldSize()
+    local WL = G.WORLD_TILES.OCEAN_WATERLOG
+    local sources = {}
+    for y = 0, h - 1 do
+        for x = 0, w - 1 do
+            if not G.IsOceanTile(ws:GetTile(x, y)) then sources[#sources + 1] = y * w + x end
+        end
+    end
+    local function add(prefab, r)
+        for _, e in ipairs(entitiesOut[prefab] or {}) do
+            if e.x and e.z then
+                local tx = math.floor(e.x / 4 + w / 2 + 0.5)
+                local ty = math.floor(e.z / 4 + h / 2 + 0.5)
+                for yy = ty - r, ty + r do
+                    for xx = tx - r, tx + r do
+                        if xx >= 0 and xx < w and yy >= 0 and yy < h then sources[#sources + 1] = yy * w + xx end
+                    end
+                end
+            end
+        end
+    end
+    add("oceantree", 0)
+    add("watertree_pillar", KELP_PILLAR - KELP_CLEAR)
+    local d = distance_map(w, h, sources)
+
+    local patches, plants = 0, 0
+    while true do
+        local best, bi = -1, nil
+        for i = 0, w * h - 1 do
+            local v = d[i] or 0
+            if v > best and ws:GetTile(i % w, math.floor(i / w)) == WL then best, bi = v, i end
+        end
+        if bi == nil or best < KELP_CLEAR then break end
+        local cx, cy = bi % w, math.floor(bi / w)
+        local n = math.random(3, 5)
+        for _ = 1, n * 4 do
+            if n == 0 then break end
+            local x, y = cx + math.random(-2, 2), cy + math.random(-2, 2)
+            local i = y * w + x
+            if (d[i] or 0) >= KELP_CLEAR - 1 and ws:GetTile(x, y) == WL and not ws:IsTileReserved(x, y) then
+                G.PopulateWorld_AddEntity("bullkelp_plant", x, y, WL, entitiesOut, width, height, {}, nil, true)
+                n = n - 1
+                plants = plants + 1
+            end
+        end
+        patches = patches + 1
+        for y = math.max(0, cy - KELP_SPACING), math.min(h - 1, cy + KELP_SPACING) do
+            for x = math.max(0, cx - KELP_SPACING), math.min(w - 1, cx + KELP_SPACING) do
+                d[y * w + x] = 0
+            end
+        end
+    end
+    if patches > 0 then log("planted %d kelp in %d patches in the giant forest's empty stretches", plants, patches) end
+end
+
+-- after the rooms ran: kelp in the giant forest, the extras, then the debug map
 local function finish_ocean(entitiesOut, width, height, ocean_contents, topology)
+    if GIANT_WATERLOG and state ~= nil and #state.forests > 1 then
+        local okk, errk = G.pcall(kelp_forest, entitiesOut, width, height)
+        if not okk then log("error planting kelp: %s", tostring(errk)) end
+    end
     if OCEAN_EXTRAS and state ~= nil and ocean_contents ~= nil then
         local oke, err2 = G.pcall(place_extras, entitiesOut, width, height, topology)
         if not oke then log("error placing ocean extras: %s", tostring(err2)) end

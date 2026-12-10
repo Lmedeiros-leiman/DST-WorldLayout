@@ -10,7 +10,7 @@ A Don't Starve Together server mod, named "Good World Gen tweaks" in game. Playe
 - Moon Quay keeps 12 tiles of water from any land, so it can't be seen from the shore, and its docks can't reach land.
 - Pearl's island keeps 10 tiles of water around it, so Wagstaff's Celestial Scion arena has room.
 - Waterlogged forests and salt ponds go on the crossing between the mainland and other land masses (such as Lunar Island) first, then into coastal bays.
-- **One giant Waterlogged forest** (option): the forests are placed side by side and joined with waterlog turf.
+- **One giant Waterlogged forest** (option): the forests are placed side by side and joined with waterlog turf. If the first forest's bay has no room for the others next to it, the plan is redone with that bay excluded (up to 4 times). The joining turf has no trees, so its emptiest spots (4+ tiles from a Knobbly tree, 8+ from a Great Tree trunk) get kelp patches of 3 to 5 plants, 8 tiles apart.
 - Waterlogged and salt turf near the coast is written back after the game's ocean fill, which would otherwise punch holes in it.
 
 **Things in the open ocean** (option). With those pieces moved next to land, the open sea is emptier. The mod fills its emptiest stretches (at least 18 tiles from land, the map's edge, the ship graveyard, any set piece and any landmark, 40 tiles apart, up to 10) with vanilla pieces: ocean monuments (a sunken chest among sea stacks), abandoned boats (a wreck with a treasure chest and fishing gear), salt ponds and barnacle patches (Klei's `waterplant1`/`waterplant2` layouts, which ship with the game but no vanilla room uses).
