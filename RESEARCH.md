@@ -83,6 +83,17 @@ Open questions:
 - Should Frostjaw also avoid the Giant Whirlpool and the other islands? `CheckForBadThingsInOceanArena` only looks for entities near the point, not islands.
 - One server option per piece, plus D, per the "every feature has a server option" rule.
 
+## Hiding the mod from the server browser
+
+The engine builds the lobby listing's `mods_info` by calling the global `GetEnabledModsModInfoDetails()` (`scripts/mods.lua`) from C++, after `modmain.lua` has run. `modmain.lua` wraps it and drops its own entry when `hide_from_server_list` is on.
+
+Tested on a local dedicated server, build 765779, with a second mod as a control, by logging the body the server POSTs to `lobby-v2.klei.com/lobby/write`:
+
+- Option on: `mods_info` lists only the control mod, and the mod's folder name and title appear nowhere in the body.
+- Option off: `mods_info` lists both.
+
+Not hidden: the server log, and Klei's metrics event (`dst.metrics.klei.com`), which lists every loaded mod folder. Players see neither. Not checked: the in-game player list's mod line (`TheNet:GetServerModsDescription()`), which the client reads from the server; it most likely comes from the same listing.
+
 ## Plan: reject bad layouts
 
 A server-side world-gen mod that scores each generated layout and rerolls bad ones. Vanilla content stays as it is; the mod only filters.
