@@ -23,6 +23,8 @@ end
 
 local GIANT_WATERLOG = GetModConfigData("giant_waterlogged")
 local OCEAN_EXTRAS = GetModConfigData("ocean_extras")
+local WHIRLPOOL_LUNAR = GetModConfigData("whirlpool_lunar")
+local LUNAR_GAP = 8  -- tiles of water at most between the Giant Whirlpool's square and Lunar Island
 local DEBUG_MAP = GetModConfigData("debug_map")
 
 -- Per generation attempt; reset at every prefill call (forest_map retries Generate).
@@ -186,7 +188,39 @@ local function analyse(ws)
         end
     end
 
-    return { w = w, h = h, N = N, void = void, outer = outer, bay = bay, cross = cross }
+    -- chessboard distance to Lunar Island's land: Meteor and Pebble Beach turf, which only it
+    -- has at this point. nil when the world has no Lunar Island.
+    local lunar_d
+    local METEOR, PEBBLE = G.WORLD_TILES.METEOR, G.WORLD_TILES.PEBBLEBEACH
+    local lq = {}
+    for i = 0, N - 1 do
+        if land[i] then
+            local t = ws:GetTile(i % w, math.floor(i / w))
+            if t == METEOR or t == PEBBLE then lq[#lq + 1] = i end
+        end
+    end
+    if #lq > 0 then
+        lunar_d = {}
+        local seeds = #lq
+        for _, i in ipairs(lq) do lunar_d[i] = 0 end
+        local lh = 1
+        while lh <= #lq do
+            local i = lq[lh]; lh = lh + 1
+            local x, y, nd = i % w, math.floor(i / w), lunar_d[i] + 1
+            for dy = -1, 1 do
+                for dx = -1, 1 do
+                    local nx, ny = x + dx, y + dy
+                    if nx >= 0 and nx < w and ny >= 0 and ny < h then
+                        local j = ny * w + nx
+                        if lunar_d[j] == nil then lunar_d[j] = nd; lq[#lq + 1] = j end
+                    end
+                end
+            end
+        end
+        log("Lunar Island: %d tiles of Meteor and Pebble Beach", seeds)
+    end
+
+    return { w = w, h = h, N = N, void = void, outer = outer, bay = bay, cross = cross, lunar_d = lunar_d }
 end
 
 -- summed-area table over a 0-based w*h grid, value(i) -> number
@@ -299,7 +333,7 @@ local function piece_list(map_side, counts)
         { key = "moonquay", room = true, layouts = { map_side >= 425 and "MonkeyIsland" or "MonkeyIslandSmall" }, margin = 12, sea = true },
         { key = "pearl", room = true, layouts = { "HermitcrabIsland" }, margin = 10 },
         { key = "crabking", room = true, layouts = { "CrabKing" }, margin = 8, sea = true },
-        { key = "whirlpool", room = true, layouts = { "OceanWhirlBigPortal" }, margin = 5, sea = true, keep = { { "moonquay", "pearl" }, 30 } },
+        { key = "whirlpool", room = true, layouts = { "OceanWhirlBigPortal" }, margin = 5, sea = true, keep = { { "moonquay", "pearl" }, 30 }, lunar = true },
     }
     local forest = { key = "waterlogged", layouts = { "Waterlogged1" }, margin = 5, cross = true, from = "Waterlogged1" }
     local function salt(name) return { key = "salt", layouts = { name }, margin = 5, cross = true, from = name } end
@@ -382,6 +416,16 @@ local function plan(m, obj_layout, pieces, avoid)
                     if x and mean > bm then bx, by, bm = x, y, mean end
                 end
                 if bx then cand[#cand + 1] = { x = bx, y = by, mean = bm, how = "giant" } end
+            end
+            if #cand == 0 and p.lunar and WHIRLPOOL_LUNAR and m.lunar_d then
+                -- the square's near side within LUNAR_GAP tiles of Lunar Island (every tile then
+                -- within S + LUNAR_GAP); else the usual bay
+                local near, band = {}, S + LUNAR_GAP
+                for i = 0, m.N - 1 do
+                    near[i] = allowed[i] and (m.lunar_d[i] or band + 1) <= band
+                end
+                local x, y, mean = best_square(m, near, m.bay, S, xall, nil, nil)
+                if x then cand[#cand + 1] = { x = x, y = y, mean = mean, how = "lunar" } end
             end
             if #cand == 0 and p.cross then
                 local x, y, mean = best_square(m, allowed, m.cross, S, xall, nil, giant and { cores, mg, side } or nil)

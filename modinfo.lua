@@ -34,6 +34,16 @@ configuration_options = {
         default = true,
     },
     {
+        name = "whirlpool_lunar",
+        label = "Giant Whirlpool near Lunar Island",
+        hover = "Place the Giant Whirlpool in the water around Lunar Island (falls back to the nearest good bay when nothing fits).",
+        options = {
+            { description = "Yes", data = true },
+            { description = "No", data = false },
+        },
+        default = true,
+    },
+    {
         name = "ocean_extras",
         label = "Things in the open ocean",
         hover = "Fill the emptiest open ocean with vanilla pieces: sunken treasure, wrecks, salt ponds and barnacle patches.",

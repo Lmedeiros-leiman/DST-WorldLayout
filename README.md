@@ -7,6 +7,7 @@ A Don't Starve Together server mod, named "Good World Gen tweaks" in game. Playe
 **Ocean pieces near land.** Vanilla places Moon Quay, Pearl's island, Crab King, the Giant Whirlpool, the Waterlogged forests and the salt ponds on the first free square of deep ocean it finds, usually near the map's edge. This mod moves the same pieces, same counts, into the water players cross:
 
 - Moon Quay, Pearl, Crab King and the Whirlpool go into bays and channels next to the mainland.
+- **Giant Whirlpool near Lunar Island** (option): the Whirlpool takes the best bay whose square comes within 8 tiles of Lunar Island's coast (Meteor or Pebble Beach turf). With no such spot, or no Lunar Island, it falls back to the usual bay.
 - Moon Quay keeps 12 tiles of water from any land, so it can't be seen from the shore, and its docks can't reach land.
 - Pearl's island keeps 10 tiles of water around it, so Wagstaff's Celestial Scion arena has room.
 - Waterlogged forests and salt ponds go on the crossing between the mainland and other land masses (such as Lunar Island) first, then into coastal bays.
@@ -25,6 +26,7 @@ A piece that doesn't fit, or fails to place, is left to vanilla. A world whose o
 |---|---|---|
 | `ocean_pieces` | on | Ocean pieces near land |
 | `giant_waterlogged` | on | Join the Waterlogged forests into one |
+| `whirlpool_lunar` | on | Put the Giant Whirlpool in the water around Lunar Island |
 | `ocean_extras` | on | Fill the emptiest open ocean with vanilla pieces (works with `ocean_pieces` off too) |
 | `hide_from_server_list` | on | Leave the mod out of the server browser's mod list |
 | `debug_map` | off | Print the tile map to the server log (for the tests) |
