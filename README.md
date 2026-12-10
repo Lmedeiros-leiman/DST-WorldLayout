@@ -7,7 +7,7 @@ A Don't Starve Together server mod, named "Good World Gen tweaks" in game. Playe
 **Ocean pieces near land.** Vanilla places Moon Quay, Pearl's island, Crab King, the Giant Whirlpool, the Waterlogged forests and the salt ponds on the first free square of deep ocean it finds, usually near the map's edge. This mod moves the same pieces, same counts, into the water players cross:
 
 - Moon Quay, Pearl, Crab King and the Whirlpool go into bays and channels next to the mainland.
-- **Giant Whirlpool near Lunar Island** (option): the Whirlpool takes the best bay whose square comes within 8 tiles of Lunar Island's coast (Meteor or Pebble Beach turf). With no such spot, or no Lunar Island, it falls back to the usual bay.
+- **Giant Whirlpool near Lunar Island** (option): the Whirlpool takes the best bay whose square has at most 8 tiles of water between it and Lunar Island's coast (Meteor or Pebble Beach turf). With no such spot, or no Lunar Island, it falls back to the usual bay.
 - Moon Quay keeps 12 tiles of water from any land, so it can't be seen from the shore, and its docks can't reach land.
 - Pearl's island keeps 10 tiles of water around it, so Wagstaff's Celestial Scion arena has room.
 - Waterlogged forests and salt ponds go on the crossing between the mainland and other land masses (such as Lunar Island) first, then into coastal bays.

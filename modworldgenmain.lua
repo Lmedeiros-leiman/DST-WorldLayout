@@ -193,7 +193,7 @@ local function analyse(ws)
     local lunar_d
     local METEOR, PEBBLE = G.WORLD_TILES.METEOR, G.WORLD_TILES.PEBBLEBEACH
     local lq = {}
-    for i = 0, N - 1 do
+    for i = 0, WHIRLPOOL_LUNAR and N - 1 or -1 do
         if land[i] then
             local t = ws:GetTile(i % w, math.floor(i / w))
             if t == METEOR or t == PEBBLE then lq[#lq + 1] = i end
@@ -246,10 +246,12 @@ end
 
 -- best square of side S whose tiles are all allowed; mean score, top-left x, y.
 -- core: optional { mask, margin, side }: the inner side*side square must not touch mask.
-local function best_square(m, allowed, score, S, xr, yr, core)
+-- need (optional): a tile mask the square must contain at least one tile of
+local function best_square(m, allowed, score, S, xr, yr, core, need)
     local IA, W1 = integral(m, function(i) return allowed[i] and 1 or 0 end)
     local IS = integral(m, function(i) return score[i] end)
     local IC = core and integral(m, function(i) return core[1][i] and 1 or 0 end)
+    local IN = need and integral(m, function(i) return need[i] and 1 or 0 end)
     local SS = S * S
     local bx, by, bm = nil, nil, -1
     local xa, xb = EDGE, m.w - EDGE - S
@@ -259,7 +261,8 @@ local function best_square(m, allowed, score, S, xr, yr, core)
     for y = ya, yb do
         for x = xa, xb do
             if boxsum(IA, W1, x, y, S) == SS
-                and (IC == nil or boxsum(IC, W1, x + core[2], y + core[2], core[3]) == 0) then
+                and (IC == nil or boxsum(IC, W1, x + core[2], y + core[2], core[3]) == 0)
+                and (IN == nil or boxsum(IN, W1, x, y, S) > 0) then
                 local mean = boxsum(IS, W1, x, y, S) / SS
                 if mean > bm then bx, by, bm = x, y, mean end
             end
@@ -418,14 +421,21 @@ local function plan(m, obj_layout, pieces, avoid)
                 if bx then cand[#cand + 1] = { x = bx, y = by, mean = bm, how = "giant" } end
             end
             if #cand == 0 and p.lunar and WHIRLPOOL_LUNAR and m.lunar_d then
-                -- the square's near side within LUNAR_GAP tiles of Lunar Island (every tile then
-                -- within S + LUNAR_GAP); else the usual bay
-                local near, band = {}, S + LUNAR_GAP
+                -- a square with a tile at most LUNAR_GAP tiles of water from Lunar Island's land;
+                -- else the usual bay
+                local near = {}
                 for i = 0, m.N - 1 do
-                    near[i] = allowed[i] and (m.lunar_d[i] or band + 1) <= band
+                    near[i] = (m.lunar_d[i] or LUNAR_GAP + 2) <= LUNAR_GAP + 1
                 end
-                local x, y, mean = best_square(m, near, m.bay, S, xall, nil, nil)
-                if x then cand[#cand + 1] = { x = x, y = y, mean = mean, how = "lunar" } end
+                local x, y, mean = best_square(m, allowed, m.bay, S, xall, nil, nil, near)
+                if x then
+                    cand[#cand + 1] = { x = x, y = y, mean = mean, how = "lunar" }
+                    local dmin = math.huge
+                    for yy = y, y + S - 1 do
+                        for xx = x, x + S - 1 do dmin = math.min(dmin, m.lunar_d[yy * w + xx] or math.huge) end
+                    end
+                    log("%s square at %d,%d: %d tiles of water to Lunar Island", name, x, y, dmin - 1)
+                end
             end
             if #cand == 0 and p.cross then
                 local x, y, mean = best_square(m, allowed, m.cross, S, xall, nil, giant and { cores, mg, side } or nil)
@@ -450,7 +460,7 @@ local function plan(m, obj_layout, pieces, avoid)
         if best then
             placed[#placed + 1] = best
             local isforest = best.key == "waterlogged"
-            local g = best.how == "bay" and GAP or CROSS_GAP
+            local g = (best.how == "bay" or best.how == "lunar") and GAP or CROSS_GAP
             -- other pieces keep their distance from the whole square; forests may touch cores
             for yy = math.max(0, best.y - g), math.min(h - 1, best.y + best.S - 1 + g) do
                 for xx = math.max(0, best.x - g), math.min(w - 1, best.x + best.S - 1 + g) do
