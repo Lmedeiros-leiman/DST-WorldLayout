@@ -1042,6 +1042,8 @@ G.Ocean_PlaceSetPieces = function(set_pieces, add_fn, obj_layout, populating_til
     else
         state = new_state()
         if DEBUG_MAP then print("GWGT pre"); dump_map("pre") end
+        log("options: ocean_pieces=%s giant_waterlogged=%s ocean_extras=%s", tostring(OCEAN_PIECES),
+            tostring(GIANT_WATERLOG), tostring(OCEAN_EXTRAS))
         if not OCEAN_PIECES then
             -- extras only: vanilla places every piece, recorded so the extras keep off them
             return place_recorded(nil, set_pieces, add_fn, obj_layout, populating_tile, min_dist, topology, mw, mh, ...)

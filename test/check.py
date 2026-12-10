@@ -107,8 +107,8 @@ def check(tag):
         fails.append(f"docks {res['docks_min_landdist']} tiles from land")
     if res["counts"]["watertree_pillar"] != 9:
         fails.append(f"{res['counts']['watertree_pillar']} Great Tree Trunks, vanilla has 9")
-    # with the giant forest on (any forest placed as "giant"), the forests must end up as one
-    if any("(giant," in l for l in last) and len(res["waterlog_areas"]) != 1:
+    # with the giant forest on, the forests must end up as one
+    if any("giant_waterlogged=true" in l and "ocean_pieces=true" in l for l in last) and len(res["waterlog_areas"]) != 1:
         fails.append(f"Waterlogged split into {len(res['waterlog_areas'])} areas")
     print(tag, "FAIL " + "; ".join(fails) if fails else "ok", res)
     for l in last:
