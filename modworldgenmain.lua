@@ -25,6 +25,36 @@ local GIANT_WATERLOG = GetModConfigData("giant_waterlogged")
 local OCEAN_EXTRAS = GetModConfigData("ocean_extras")
 local DEBUG_MAP = GetModConfigData("debug_map")
 
+-- Per generation attempt; reset at every prefill call (forest_map retries Generate).
+local state = nil
+
+-- world proxy recording the tiles a vanilla set piece reserves (see state.layout_tiles)
+local function recording_world(ws, inner)
+    return G.setmetatable({}, { __index = function(_, k)
+        if k == "ReserveTile" then
+            return function(_, x, y)
+                if state then state.layout_tiles[y * 100000 + x] = true end
+                return ws:ReserveTile(x, y)
+            end
+        end
+        if inner then return inner[k] end
+        local v = ws[k]
+        if type(v) == "function" then
+            return function(_, ...) return v(ws, ...) end
+        end
+        return v
+    end })
+end
+
+local function place_recorded(world, ...)
+    local ws = G.WorldSim
+    G.Ocean_SetWorldForOceanGen(recording_world(ws, world))
+    local ok, r = G.pcall(vanilla_place, ...)
+    G.Ocean_SetWorldForOceanGen(ws)
+    if not ok then G.error(r) end
+    return r
+end
+
 local EDGE = 16       -- vanilla keeps ocean pieces 16 tiles off the map border
 local GAP = 6         -- water between two placed pieces
 local CROSS_GAP = 10  -- spacing on a crossing, so they spread along it
@@ -558,9 +588,6 @@ local function bridge_forests(ws, forests)
     if total > 0 then log("joined the Waterlogged forests with %d tiles of waterlog turf", total) end
 end
 
--- Per generation attempt; reset at every prefill call (forest_map retries Generate).
-local state = nil
-
 local function new_state()
     -- layout_tiles: every tile a set piece reserved (vanilla's and this mod's), so the ocean
     -- extras can tell them from random props' reservations
@@ -733,7 +760,7 @@ local function place_room_piece(t, entitiesOut, width, height, min_dist, topolog
     if not ok then log("error placing %s: %s", t.p.name, tostring(placed)) end
     if ok and placed then return true end
     -- vanilla's own placement, on ocean no room has populated yet
-    vanilla_place({ [t.p.name] = { count = 1 } }, add_fn, obj_layout, t.tile, min_dist, topology, width, height)
+    place_recorded(nil, { [t.p.name] = { count = 1 } }, add_fn, obj_layout, t.tile, min_dist, topology, width, height)
     return false
 end
 
@@ -966,33 +993,6 @@ local function guarded_world(ws, rects)
     end })
 end
 
--- world proxy recording the tiles a vanilla set piece reserves (see state.layout_tiles)
-local function recording_world(ws, inner)
-    return G.setmetatable({}, { __index = function(_, k)
-        if k == "ReserveTile" then
-            return function(_, x, y)
-                if state then state.layout_tiles[y * 100000 + x] = true end
-                return ws:ReserveTile(x, y)
-            end
-        end
-        if inner then return inner[k] end
-        local v = ws[k]
-        if type(v) == "function" then
-            return function(_, ...) return v(ws, ...) end
-        end
-        return v
-    end })
-end
-
-local function place_recorded(world, ...)
-    local ws = G.WorldSim
-    G.Ocean_SetWorldForOceanGen(recording_world(ws, world))
-    local ok, r = G.pcall(vanilla_place, ...)
-    G.Ocean_SetWorldForOceanGen(ws)
-    if not ok then G.error(r) end
-    return r
-end
-
 G.Ocean_PlaceSetPieces = function(set_pieces, add_fn, obj_layout, populating_tile, min_dist, topology, mw, mh, ...)
     if populating_tile ~= G.WORLD_TILES.IMPASSABLE then
         if state == nil then
@@ -1001,11 +1001,11 @@ G.Ocean_PlaceSetPieces = function(set_pieces, add_fn, obj_layout, populating_til
         return place_recorded(nil, set_pieces, add_fn, obj_layout, populating_tile, min_dist, topology, mw, mh, ...)
     else
         state = new_state()
+        if DEBUG_MAP then print("GWGT pre"); dump_map("pre") end
         if not OCEAN_PIECES then
             -- extras only: vanilla places every piece, recorded so the extras keep off them
             return place_recorded(nil, set_pieces, add_fn, obj_layout, populating_tile, min_dist, topology, mw, mh, ...)
         end
-        if DEBUG_MAP then print("GWGT pre"); dump_map("pre") end
         set_pieces = set_pieces or {}
         local ok, err = G.pcall(prefill, set_pieces, add_fn, obj_layout, topology, mw, mh)
         if not ok then log("error at the prefill call: %s", tostring(err)) end
