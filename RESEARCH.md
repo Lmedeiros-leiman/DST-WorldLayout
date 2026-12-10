@@ -163,6 +163,37 @@ Tested offline only ([prototypes/hole-placement/bays.py](prototypes/hole-placeme
 
 Next: port the scorer to `modworldgenmain.lua`, place each piece through the proxy world with every tile outside its chosen square reported as reserved, and generate worlds to check required prefabs, Moon Quay's docks and Crab King's fight in a bay. Crab King normally comes from the `OceanSwell` room after the void becomes ocean; placing it at prefill is untested. Piece order decides which kind gets the strait: with the forests first, 34 forests and 11 ponds reached it; with small ponds first, about 18 and 32.
 
+## Implementation: `modworldgenmain.lua`
+
+The bay and crossing placement now runs in the mod, at the prefill call of `Ocean_PlaceSetPieces`.
+
+1. Score the pre-ocean tile grid: land blobs of 500 tiles or more, void reachable from the border, and for 8 directions the first big land blob along the ray (one sweep per direction). Bay score: share of directions with land within 40 tiles. Crossing score: share of the 4 opposite pairs whose first hits are different land masses, rays up to 80 tiles. (The prototype used 16 rays.)
+2. Plan every piece in order, with summed-area tables for the square searches.
+3. Place each piece with the original `Ocean_PlaceSetPieces`, through a world proxy that reports every tile outside the planned square as reserved, and a layout loader that sets the layout's own `min_dist_from_land` to 0 (the planned square already carries the margin).
+4. Take placed pieces out of vanilla's lists: the prefill counts drop, and the `OceanSwell` and `OceanRough` calls lose `CrabKing`, `HermitcrabIsland`, `MonkeyIsland`/`MonkeyIslandSmall` and `OceanWhirlBigPortal`.
+5. Join forests that ended up side by side: void tiles where (distance to forest A) + (distance to forest B) is at most the gap between them plus 16 become `OCEAN_WATERLOG`.
+
+Vanilla quirks it has to work around:
+
+- `findLayoutPositions` skips `size + 1` tiles past a square whose right-hand corners fail. With a single legal position the scan can jump over it, so each piece gets 2 tiles of slack around its square, and the plan adds them to the margin.
+- The same scan walks x modulo the usable width. A jump across the wrap lands at the left edge plus the overflow, so a square must start at least its own width plus the slack right of the left edge (x 16). y steps one row at a time.
+- `ReserveAndPlaceLayout` writes tiles at `position + column`, one tile past the square `PlaceOceanLayout` reserves. Forests joining the giant one keep 3 tiles between cores (slack plus that shift).
+- `modworldgenmain.lua` also runs in the main sim, where `Ocean_PlaceSetPieces` doesn't exist; the file returns early there. The mod environment has no `next` or `rawget`; use `GLOBAL`.
+
+Analysis and placement take 4 to 7 seconds per generation attempt on a laptop (x86, native).
+
+### Test results
+
+Local dedicated server, build 765779, `world_size = "medium"`, `loop = "never"`, [test/](test) scripts. A fix went in after each batch; the last batches:
+
+- 9 worlds (forest bridge width 6): every world had all 15 pieces placed by the mod, the forests joined, and exactly one each of `monkeyqueen`, `hermithouse_construction1`, `oceanwhirlbigportal` and `crabking_spawner`. Distance from land that existed before placement: Moon Quay's queen 26 to 29 tiles, the closest dock post 14 to 17, Pearl's house 18 to 24, Crab King 14 to 17.
+- 3 worlds with the bridge width at 16: all placed, forests joined into one blob.
+- 4 worlds with Uncompromising Mode (2039181790) or with `giant_waterlogged` off: the same, and the forests joined only with the option on.
+- Before the slack went from 1 to 2 tiles, 1 placement in about 135 still failed and fell back to vanilla; none since, in 16 worlds.
+- Retries (`PANIC: missing required prefab`) all named land pieces: `junk_pile_big`, `sculpture_bishop`, `statueglommer`, `balatro_machine`, `charlie_stage_post`. Vanilla runs without the mod fail on the same ones; the mod runs after all land is placed.
+
+Not tested yet: a generated world played in game (Moon Quay's docks walkable, pirates, Crab King's fight in a bay, Pearl's Scion arena), ARM under box64 timing, and the caves shard (it has no ocean; the hook does nothing there).
+
 ## Plan: reject bad layouts
 
 A server-side world-gen mod that scores each generated layout and rerolls bad ones. Vanilla content stays as it is; the mod only filters.

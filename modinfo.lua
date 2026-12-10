@@ -14,6 +14,36 @@ server_filter_tags = {}
 
 configuration_options = {
     {
+        name = "ocean_pieces",
+        label = "Ocean pieces near land",
+        hover = "At world generation, move Moon Quay, Pearl's island, Crab King, the Giant Whirlpool, the Waterlogged forests and the salt ponds into bays and channels next to the mainland.",
+        options = {
+            { description = "Yes", data = true },
+            { description = "No", data = false },
+        },
+        default = true,
+    },
+    {
+        name = "giant_waterlogged",
+        label = "One giant Waterlogged forest",
+        hover = "Place the Waterlogged forests side by side, so they grow into one big forest.",
+        options = {
+            { description = "Yes", data = true },
+            { description = "No", data = false },
+        },
+        default = true,
+    },
+    {
+        name = "debug_map",
+        label = "Debug: tile map in the log",
+        hover = "Print the generated tile map to the server log. For testing only.",
+        options = {
+            { description = "No", data = false },
+            { description = "Yes", data = true },
+        },
+        default = false,
+    },
+    {
         name = "hide_from_server_list",
         label = "Hide from the server list",
         hover = "Leave this mod out of the mod list players see in the server browser.",

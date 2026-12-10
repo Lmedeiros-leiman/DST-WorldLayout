@@ -1,7 +1,30 @@
 # World Layout
 
-A Don't Starve Together server mod, in research. The goal is worlds where useful biomes and landmarks sit close together, so any base spot has something worth having nearby. It shouldn't produce a world-sized ring or long stretches of empty land.
+A Don't Starve Together server mod, named "Good World Gen tweaks" in game. Players download nothing. It changes world generation only, so it acts when a world is generated; existing saves keep their layout.
 
-The plan is to keep vanilla content and fix where it lands: place the far-off ocean setpieces (Moon Quay, Pearl's island, the Giant Whirlpool, Frostjaw's arena) a short trip off the mainland, and score each generated layout so bad ones get rerolled. Only the mod's shell exists so far: it's server-only (players download nothing), it's named "Good World Gen tweaks", and by default it leaves itself out of the mod list in the server browser (option `hide_from_server_list`).
+## What it does
 
-[RESEARCH.md](RESEARCH.md) has what the game scripts show, vanilla settings that already help, the reroll plan, open questions, and a log of observed worlds. Add to the log when you see a good or bad world.
+**Ocean pieces near land.** Vanilla places Moon Quay, Pearl's island, Crab King, the Giant Whirlpool, the Waterlogged forests and the salt ponds on the first free square of deep ocean it finds, usually near the map's edge. This mod moves the same pieces, same counts, into the water players cross:
+
+- Moon Quay, Pearl, Crab King and the Whirlpool go into bays and channels next to the mainland.
+- Moon Quay keeps 12 tiles of water from any land, so it can't be seen from the shore, and its docks can't reach land.
+- Pearl's island keeps 10 tiles of water around it, so Wagstaff's Celestial Scion arena has room.
+- Waterlogged forests and salt ponds go on the crossing between the mainland and other land masses (such as Lunar Island) first, then into coastal bays.
+- **One giant Waterlogged forest** (option): the forests are placed side by side and joined with waterlog turf.
+
+A piece that doesn't fit, or fails to place, is left to vanilla.
+
+**Hidden from the server browser** (option): the mod leaves itself out of the mod list in the server listing.
+
+## Options
+
+| Option | Default | |
+|---|---|---|
+| `ocean_pieces` | on | Ocean pieces near land |
+| `giant_waterlogged` | on | Join the Waterlogged forests into one |
+| `hide_from_server_list` | on | Leave the mod out of the server browser's mod list |
+| `debug_map` | off | Print the tile map to the server log (for the tests) |
+
+## More
+
+[RESEARCH.md](RESEARCH.md) has what the game scripts show, the measurements behind each rule, open questions, and a log of observed worlds. [test/](test) generates worlds on a local dedicated server and checks them.
