@@ -18,9 +18,10 @@ KEEP = {"Whirlpool": (("MoonQuay", "Pearl"), 30)}
 # Moon Quay: 12 tiles of water on every side keeps it off-screen from any shore
 #   (PLAYER_CAMERA_SEE_DISTANCE is 40 units = 10 tiles). Its docks stay inside its own square
 #   (monkeyisland_docksafearea), so they can't reach land either. Side set per map size in place().
-# Pearl: Wagstaff's Celestial Scion arena lays WAGSTAFF_FLOOR up to ~7.3 tiles past the
-#   20-tile island (wagpunk_arena_manager TILESPOTS), so 8 tiles of water on every side.
-PIECES = [("MoonQuay", (27,), 12, (255, 40, 40)), ("Pearl", (20,), 8, (255, 120, 200)),
+# Pearl: Wagstaff's Celestial Scion arena lays WAGSTAFF_FLOOR up to 8 tiles past the 20-tile
+#   island (wagpunk_arena_manager TILESPOTS, from the bee box's tile), on the side the island's
+#   rotation picks. 10 tiles of water on every side: the floor plus 2 tiles of sea to land.
+PIECES = [("MoonQuay", None, 12, (255, 40, 40)), ("Pearl", (20,), 10, (255, 120, 200)),
           ("CrabKing", (10,), 8, (255, 230, 0)), ("Whirlpool", (10,), 5, (255, 150, 0))]
 # vanilla counts (3 Waterlogged, 8 salt ponds); small ponds alternate with forests so both reach the crossings
 _W = ("Waterlogged", (30, 25, 20, 15), 5, (0, 255, 120))
@@ -122,7 +123,7 @@ def place(tag):
 
     for name, sides, margin, col in PIECES:
         if name == "MoonQuay":
-            sides = (36,) if w >= 425 else (27,)  # vanilla picks the full island from side 425
+            sides = (36,) if w >= 425 else (27,)  # full island from map side 425, as vanilla
         cand = free & outer if name in SEA else free.copy()
         if name in KEEP:
             others, dist = KEEP[name]
