@@ -640,8 +640,14 @@ end
 -- those passes mostly skip.
 local function clear_square(entities, marks, p, w, h)
     if not p.footprint then return 0 end
+    -- the reserved square, and the tiles the layout actually wrote: ReserveAndPlaceLayout writes
+    -- at position + column, one row and column past the square PlaceOceanLayout reserves
     local own = {}
-    for _, t in ipairs(p.footprint) do own[t[2] * w + t[1]] = true end
+    for _, t in ipairs(p.footprint) do
+        for dy = 0, 1 do
+            for dx = 0, 1 do own[(t[2] + dy) * w + t[1] + dx] = true end
+        end
+    end
     local removed = 0
     for prefab, list in pairs(entities) do
         for i = #list, (marks[prefab] or 0) + 1, -1 do
