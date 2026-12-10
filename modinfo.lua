@@ -54,6 +54,19 @@ configuration_options = {
         default = true,
     },
     {
+        name = "minor_waterlogged",
+        label = "Small Waterlogged forests",
+        hover = "Small Waterlogged forests out in the open sea, apart from the main one. Needs \"Things in the open ocean\".",
+        options = {
+            { description = "None", data = 0 },
+            { description = "1", data = 1 },
+            { description = "2", data = 2 },
+            { description = "3", data = 3 },
+            { description = "4", data = 4 },
+        },
+        default = 3,
+    },
+    {
         name = "debug_map",
         label = "Debug: tile map in the log",
         hover = "Print the generated tile map to the server log. For testing only.",

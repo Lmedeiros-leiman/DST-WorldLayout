@@ -23,6 +23,7 @@ end
 
 local GIANT_WATERLOG = GetModConfigData("giant_waterlogged")
 local OCEAN_EXTRAS = GetModConfigData("ocean_extras")
+local MINOR_WATERLOG = GetModConfigData("minor_waterlogged") or 0
 local WHIRLPOOL_LUNAR = GetModConfigData("whirlpool_lunar")
 local LUNAR_GAP = 8  -- tiles of water at most between the Giant Whirlpool's square and Lunar Island
 local DEBUG_MAP = GetModConfigData("debug_map")
@@ -872,8 +873,12 @@ local EXTRA_POOL = {  -- layout, weight
     { "GWGT_Waterplant1", 2 }, { "GWGT_Waterplant2", 2 },
 }
 local EXTRA_CLEAR = 18      -- tiles from land, landmarks and the map's border void
-local EXTRA_SPACING = 40    -- tiles between two extras
-local EXTRA_MAX = 10
+local EXTRA_SPACING = 36    -- tiles between two extras
+local EXTRA_MAX = 14
+-- small Waterlogged forests out in the open sea, apart from the giant one (vanilla's smaller
+-- variants: Waterlogged3 20 tiles with 2 Great Tree trunks, Waterlogged4 15 with 2 and no
+-- Knobbly trees, Waterlogged2 25 with 3)
+local MINOR_POOL = { { "Waterlogged3", 2 }, { "Waterlogged4", 1 }, { "Waterlogged2", 1 } }
 -- big things that make a stretch of ocean not empty (scattered kelp and barnacles don't)
 local LANDMARKS = {
     "monkeyqueen", "hermithouse_construction1", "crabking_spawner", "oceanwhirlbigportal",
@@ -888,15 +893,15 @@ do
 end
 
 
-local function pick_extra()
+local function pick(pool)
     local total = 0
-    for _, e in ipairs(EXTRA_POOL) do total = total + e[2] end
+    for _, e in ipairs(pool) do total = total + e[2] end
     local r = math.random() * total
-    for _, e in ipairs(EXTRA_POOL) do
+    for _, e in ipairs(pool) do
         r = r - e[2]
         if r <= 0 then return e[1] end
     end
-    return EXTRA_POOL[1][1]
+    return pool[1][1]
 end
 
 local function place_extras(entitiesOut, width, height, topology)
@@ -933,9 +938,13 @@ local function place_extras(entitiesOut, width, height, topology)
     -- inside the border: vanilla's scan keeps 16 tiles off it, and wraps in x, so the left
     -- side needs a layout's width more (see SLACK)
     local edge, edge_left = EDGE + 10, EDGE + 28
+    -- the minor forests take the first (emptiest) spots
+    local minor = {}
+    for k = 1, MINOR_WATERLOG do minor[k] = pick(MINOR_POOL) end
+    local total = EXTRA_MAX + #minor
     local placed = 0
-    for _ = 1, EXTRA_MAX * 2 do
-        if placed >= EXTRA_MAX then break end
+    for _ = 1, total * 2 do
+        if placed >= total then break end
         -- the emptiest tile left
         local best, bi = -1, nil
         for y = edge, h - 1 - edge do
@@ -947,7 +956,7 @@ local function place_extras(entitiesOut, width, height, topology)
         end
         if bi == nil or best < EXTRA_CLEAR then break end
         local cx, cy = bi % w, math.floor(bi / w)
-        local name = pick_extra()
+        local name = minor[1] or pick(EXTRA_POOL)
         local side = layout_side(obj_layout, name)
         local x0, y0 = cx - math.floor(side / 2), cy - math.floor(side / 2)
         local p = { x = x0 - SLACK - 1, y = y0 - SLACK - 1, margin = SLACK + 1, side = side, name = name, how = "open ocean", mean = best }
@@ -982,6 +991,7 @@ local function place_extras(entitiesOut, width, height, topology)
         G.Ocean_SetWorldForOceanGen(ws)
         if ok and counter.n > 0 then
             placed = placed + 1
+            if name == minor[1] then table.remove(minor, 1) end
             -- the random props that were on the square go (spawner props stay where there are
             -- few of them: some, like the barnacles', feed a required prefab)
             for prefab, list in pairs(entitiesOut) do
@@ -1074,8 +1084,9 @@ G.Ocean_PlaceSetPieces = function(set_pieces, add_fn, obj_layout, populating_til
     else
         state = new_state()
         if DEBUG_MAP then print("GWGT pre"); dump_map("pre") end
-        log("options: ocean_pieces=%s giant_waterlogged=%s ocean_extras=%s whirlpool_lunar=%s",
-            tostring(OCEAN_PIECES), tostring(GIANT_WATERLOG), tostring(OCEAN_EXTRAS), tostring(WHIRLPOOL_LUNAR))
+        log("options: ocean_pieces=%s giant_waterlogged=%s ocean_extras=%s whirlpool_lunar=%s minor_waterlogged=%d",
+            tostring(OCEAN_PIECES), tostring(GIANT_WATERLOG), tostring(OCEAN_EXTRAS), tostring(WHIRLPOOL_LUNAR),
+            MINOR_WATERLOG)
         if not OCEAN_PIECES then
             -- extras only: vanilla places every piece, recorded so the extras keep off them
             return place_recorded(nil, set_pieces, add_fn, obj_layout, populating_tile, min_dist, topology, mw, mh, ...)

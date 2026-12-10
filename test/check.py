@@ -105,11 +105,14 @@ def check(tag):
             fails.append(f"{k} x{res['counts'][k]}")
     if res["docks_min_landdist"] is None or res["docks_min_landdist"] < 12:
         fails.append(f"docks {res['docks_min_landdist']} tiles from land")
-    if res["counts"]["watertree_pillar"] != 9:
-        fails.append(f"{res['counts']['watertree_pillar']} Great Tree Trunks, vanilla has 9")
+    # minor forests (ocean extras) add their own trunks and areas
+    minor = [m.group(1) for m in (re.search(r"\] (Waterlogged[234]) at .*\(open ocean", l) for l in last) if m]
+    trunks = 9 + sum({"Waterlogged2": 3, "Waterlogged3": 2, "Waterlogged4": 2}[n] for n in minor)
+    if res["counts"]["watertree_pillar"] != trunks:
+        fails.append(f"{res['counts']['watertree_pillar']} Great Tree Trunks, expected {trunks} (vanilla 9 + minor forests)")
     # with the giant forest on, the forests must end up as one
-    if any("giant_waterlogged=true" in l and "ocean_pieces=true" in l for l in last) and len(res["waterlog_areas"]) != 1:
-        fails.append(f"Waterlogged split into {len(res['waterlog_areas'])} areas")
+    if any("giant_waterlogged=true" in l and "ocean_pieces=true" in l for l in last) and len(res["waterlog_areas"]) != 1 + len(minor):
+        fails.append(f"Waterlogged in {len(res['waterlog_areas'])} areas, expected the giant forest + {len(minor)} minor")
     # the Whirlpool near Lunar Island: at most 8 tiles of water when the rule placed it there
     for l in last:
         m = re.search(r"OceanWhirlBigPortal: (\d+) tiles of water to Lunar Island", l)
