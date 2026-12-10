@@ -402,17 +402,17 @@ end
 -- Placement through the original function
 ---------------------------------------------------------------------------
 
--- World proxy: only the square x0..x1, y0..y1 is free; ReserveTile calls are counted.
--- as_tile: inside the square, ocean tiles read as this tile and reservations are ignored (the
--- square was reserved by this mod at the prefill call, for a room piece placed after the void
--- became ocean).
+-- World proxy: only the square x0..x1, y0..y1 is free; ReserveTile calls are counted and the
+-- reserved tiles recorded (the layout's footprint).
+-- as_tile: for a room piece placed after the void became ocean; ocean tiles inside the square
+-- read as this tile, so vanilla's tile check accepts coastal or swell water as well as rough.
 local function square_world(ws, x0, y0, x1, y1, counter, as_tile)
     local function inside(x, y) return x >= x0 and x <= x1 and y >= y0 and y <= y1 end
+    counter.tiles = counter.tiles or {}
     return G.setmetatable({}, { __index = function(_, k)
         if k == "IsTileReserved" then
             return function(_, x, y)
-                if not inside(x, y) then return true end
-                return as_tile == nil and ws:IsTileReserved(x, y)
+                return not inside(x, y) or ws:IsTileReserved(x, y)
             end
         elseif k == "GetTile" and as_tile ~= nil then
             return function(_, x, y)
@@ -421,7 +421,11 @@ local function square_world(ws, x0, y0, x1, y1, counter, as_tile)
                 return t
             end
         elseif k == "ReserveTile" then
-            return function(_, x, y) counter.n = counter.n + 1; return ws:ReserveTile(x, y) end
+            return function(_, x, y)
+                counter.n = counter.n + 1
+                counter.tiles[#counter.tiles + 1] = { x, y }
+                return ws:ReserveTile(x, y)
+            end
         end
         local v = ws[k]
         if type(v) == "function" then
@@ -456,6 +460,7 @@ local function place_planned(ws, p, add_fn, obj_layout, populating_tile, as_tile
         populating_tile, 0, topology, mw, mh)
     G.Ocean_SetWorldForOceanGen(ws)
     if ok and counter.n > 0 then
+        p.footprint = counter.tiles
         log("%s at %d,%d (%s, score %.2f)", p.name, (x0 + x1) / 2, (y0 + y1) / 2, p.how, p.mean)
         return true
     end
@@ -628,19 +633,23 @@ local function entity_marks(entities)
     return marks
 end
 
--- Remove ocean clutter that the room passes dropped inside a room piece's square after it was
--- placed (kelp, driftwood, sea stacks...): their random spawns skip reservations. In vanilla
--- these pieces sit on rough ocean, which those passes mostly skip.
+-- Remove ocean clutter that the room passes dropped on a room piece after it was placed (kelp,
+-- driftwood, sea stacks...): their random spawns skip reservations. Only entities added after
+-- the piece, standing on a tile its layout reserved, go; vanilla set pieces can't use reserved
+-- tiles, so nothing of theirs is touched. In vanilla these pieces sit on rough ocean, which
+-- those passes mostly skip.
 local function clear_square(entities, marks, p, w, h)
-    local x0, y0, x1, y1 = free_square(p)
-    x1, y1 = x1 + 1, y1 + 1
+    if not p.footprint then return 0 end
+    local own = {}
+    for _, t in ipairs(p.footprint) do own[t[2] * w + t[1]] = true end
     local removed = 0
     for prefab, list in pairs(entities) do
         for i = #list, (marks[prefab] or 0) + 1, -1 do
             local e = list[i]
             if e.x and e.z then
-                local tx, ty = e.x / 4 + w / 2, e.z / 4 + h / 2
-                if tx >= x0 and tx < x1 + 1 and ty >= y0 and ty < y1 + 1 then
+                local tx = math.floor(e.x / 4 + w / 2 + 0.5)
+                local ty = math.floor(e.z / 4 + h / 2 + 0.5)
+                if own[ty * w + tx] then
                     table.remove(list, i)
                     removed = removed + 1
                 end
