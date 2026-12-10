@@ -1,6 +1,6 @@
 name = "Good World Gen tweaks"
 description = "Server-side world generation tweaks. Players don't need to download anything."
-author = "Lmedeiros-leiman"
+author = "Frytura"
 version = "0.0.1"
 
 api_version = 10
