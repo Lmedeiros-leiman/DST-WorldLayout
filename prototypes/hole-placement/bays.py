@@ -15,7 +15,12 @@ MIN_LAND = 500  # land blobs smaller than this don't count (tiny islands)
 SEA = {"MoonQuay", "CrabKing", "Whirlpool"}
 KEEP = {"Whirlpool": (("MoonQuay", "Pearl"), 30)}
 # name, layout side(s), margin to land, colour; placed in this order
-PIECES = [("MoonQuay", (27,), 5, (255, 40, 40)), ("Pearl", (20,), 0, (255, 120, 200)),
+# Moon Quay: 12 tiles of water on every side keeps it off-screen from any shore
+#   (PLAYER_CAMERA_SEE_DISTANCE is 40 units = 10 tiles). Its docks stay inside its own square
+#   (monkeyisland_docksafearea), so they can't reach land either. Side set per map size in place().
+# Pearl: Wagstaff's Celestial Scion arena lays WAGSTAFF_FLOOR up to ~7.3 tiles past the
+#   20-tile island (wagpunk_arena_manager TILESPOTS), so 8 tiles of water on every side.
+PIECES = [("MoonQuay", (27,), 12, (255, 40, 40)), ("Pearl", (20,), 8, (255, 120, 200)),
           ("CrabKing", (10,), 8, (255, 230, 0)), ("Whirlpool", (10,), 5, (255, 150, 0))]
 # vanilla counts (3 Waterlogged, 8 salt ponds); small ponds alternate with forests so both reach the crossings
 _W = ("Waterlogged", (30, 25, 20, 15), 5, (0, 255, 120))
@@ -116,6 +121,8 @@ def place(tag):
         return x, y, mean[y, x]
 
     for name, sides, margin, col in PIECES:
+        if name == "MoonQuay":
+            sides = (36,) if w >= 425 else (27,)  # vanilla picks the full island from side 425
         cand = free & outer if name in SEA else free.copy()
         if name in KEEP:
             others, dist = KEEP[name]
@@ -125,12 +132,12 @@ def place(tag):
                     cand[max(0, y2 - dist):y2 + S2 + dist, max(0, x2 - dist):x2 + S2 + dist] = False
         pick, how = None, "bay"
         if name in CROSS:
+            # the variant that sits most squarely on the crossing, not just the largest that qualifies
             for side in sides:
                 S = side + 2 * margin
                 r = best(cand, cross, S)
-                if r and r[2] >= CROSS_MIN:
+                if r and r[2] >= CROSS_MIN and (pick is None or r[2] > pick[3]):
                     pick, how = (r[0], r[1], S, r[2], col), "cross"
-                    break
         if pick is None:
             S = sides[0] + 2 * margin
             r = best(cand, score, S)
