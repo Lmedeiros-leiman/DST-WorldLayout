@@ -11,10 +11,10 @@ DIRS = 16
 EDGE = 16       # vanilla keeps ocean pieces 16 tiles off the border
 GAP = 6         # minimum water between two placed pieces
 MIN_LAND = 500  # land blobs smaller than this don't count (tiny islands)
-# name, layout side, margin to land, colour; placed in this order
 # sea: must be in water connected to the open ocean; keep: name -> min tiles away from those pieces
 SEA = {"MoonQuay", "CrabKing", "Whirlpool"}
 KEEP = {"Whirlpool": (("MoonQuay", "Pearl"), 30)}
+# name, layout side, margin to land, colour; placed in this order
 PIECES = [("MoonQuay", 27, 5, (255, 40, 40)), ("Pearl", 20, 0, (255, 120, 200)),
           ("CrabKing", 10, 8, (255, 230, 0)), ("Whirlpool", 10, 5, (255, 150, 0)),
           ("Waterlogged", 30, 5, (0, 255, 120)), ("Waterlogged", 30, 5, (0, 255, 120)),
@@ -115,6 +115,6 @@ def place(tag):
 
 
 if __name__ == "__main__":
-    render.OUT = sys.argv[1]
+    render.OUT = sys.argv[1].rstrip("/") + "/"
     for t in sys.argv[2:]:
         place(t)

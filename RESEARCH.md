@@ -158,7 +158,7 @@ Score: for each void tile at the prefill call, cast 16 rays up to 40 tiles and c
 
 Tested offline only ([prototypes/hole-placement/bays.py](prototypes/hole-placement/bays.py)) on the 19 saved prefill maps: it draws the proposed squares, it doesn't generate worlds. Every piece found a spot in all 19 worlds. Mean scores: Moon Quay 0.43 to 0.81 (deepest sea-connected bay), Pearl 0.72 to 0.98 (an inland lake or a bay near the middle), Crab King 0.57 to 0.77, the Whirlpool 0.60 to 0.87, Waterlogged forests and salt ponds 0.26 to 0.74 (coastal bays). Vanilla put most of those far offshore. I looked at the drawn maps for 8 of the 19.
 
-Next: port the scorer to `modworldgenmain.lua`, place each piece through the proxy world with every tile outside its chosen square reported as reserved, and generate worlds to check required prefabs, Moon Quay docks and Crab King's fight in a bay. Crab King normally comes from the `OceanSwell` room after the void becomes ocean; placing it at prefill is untested.
+Next: port the scorer to `modworldgenmain.lua`, place each piece through the proxy world with every tile outside its chosen square reported as reserved, and generate worlds to check required prefabs, Moon Quay docks and Crab King's fight in a bay. Crab King normally comes from the `OceanSwell` room after the void becomes ocean; placing it at prefill is untested. The score can't tell a dead-end bay inside one land mass from a channel between two; if pieces should sit on crossings, count only rays that hit two or more different land masses, or land in opposite directions.
 
 ## Plan: reject bad layouts
 
