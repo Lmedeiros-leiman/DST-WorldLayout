@@ -117,11 +117,11 @@ def check(tag):
         if m and "ocean_extras=true" in l:
             want = int(m.group(1))
             summary = next((x for x in last if "] extras: " in x), "")
-            if len(minor) < want and "no empty ocean left" not in summary:
+            if len(minor) > want or (len(minor) < want and "no empty ocean left" not in summary):
                 fails.append(f"{len(minor)} of {want} small forests")
-            n = sum(1 for x in last if "(open ocean" in x)
-            if n > 14 + want:
-                fails.append(f"{n} extras, cap is 14 + {want}")
+            n = sum(1 for x in last if "(open ocean" in x) - len(minor)
+            if n > 14:
+                fails.append(f"{n} extras besides the small forests, cap is 14")
     if any("giant_waterlogged=true" in l and "ocean_pieces=true" in l for l in last) and len(res["waterlog_areas"]) != 1 + len(minor):
         fails.append(f"Waterlogged in {len(res['waterlog_areas'])} areas, expected the giant forest + {len(minor)} minor")
     # the Whirlpool near Lunar Island: at most 8 tiles of water when the rule placed it there
