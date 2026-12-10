@@ -21,6 +21,7 @@ if vanilla_place == nil or not GetModConfigData("ocean_pieces") then
 end
 
 local GIANT_WATERLOG = GetModConfigData("giant_waterlogged")
+local OCEAN_EXTRAS = GetModConfigData("ocean_extras")
 local DEBUG_MAP = GetModConfigData("debug_map")
 
 local EDGE = 16       -- vanilla keeps ocean pieces 16 tiles off the map border
@@ -733,6 +734,160 @@ local function place_room_piece(t, entitiesOut, width, height, min_dist, topolog
 end
 
 ---------------------------------------------------------------------------
+-- Ocean extras: with the big pieces moved next to land, the open ocean is emptier. Fill the
+-- emptiest stretches with vanilla ocean pieces: sunken treasure (ocean monuments), wrecks
+-- (abandoned boats), salt ponds and barnacle patches (Klei's waterplant layouts, which ship with
+-- the game but no vanilla room uses).
+---------------------------------------------------------------------------
+
+local EXTRA_POOL = {  -- layout, weight
+    { "OceanMonument", 3 },
+    { "AbandonedBoat1", 2 }, { "AbandonedBoat2", 2 },
+    { "BrinePool1", 2 }, { "BrinePool3", 1 },
+    { "GWGT_Waterplant1", 2 }, { "GWGT_Waterplant2", 2 },
+}
+local EXTRA_CLEAR = 18      -- tiles from land, landmarks and the map's border void
+local EXTRA_SPACING = 40    -- tiles between two extras
+local EXTRA_MAX = 10
+-- big things that make a stretch of ocean not empty (scattered kelp and barnacles don't)
+local LANDMARKS = {
+    "monkeyqueen", "hermithouse_construction1", "crabking_spawner", "oceanwhirlbigportal",
+    "watertree_pillar", "saltstack", "sunkenchest", "boat",
+}
+
+do
+    local layouts = G.require("map/layouts").Layouts
+    local StaticLayout = G.require("map/static_layout")
+    layouts.GWGT_Waterplant1 = layouts.GWGT_Waterplant1 or StaticLayout.Get("map/static_layouts/waterplant1")
+    layouts.GWGT_Waterplant2 = layouts.GWGT_Waterplant2 or StaticLayout.Get("map/static_layouts/waterplant2")
+end
+
+-- chessboard distance from every tile to the nearest source tile (sources: list of indices)
+local function distance_map(w, h, sources)
+    local d, q, qh = {}, {}, 1
+    for _, i in ipairs(sources) do
+        if d[i] == nil then d[i] = 0; q[#q + 1] = i end
+    end
+    while qh <= #q do
+        local i = q[qh]; qh = qh + 1
+        local x, y = i % w, math.floor(i / w)
+        local nd = d[i] + 1
+        for dy = -1, 1 do
+            for dx = -1, 1 do
+                local nx, ny = x + dx, y + dy
+                if nx >= 0 and nx < w and ny >= 0 and ny < h then
+                    local j = ny * w + nx
+                    if d[j] == nil then d[j] = nd; q[#q + 1] = j end
+                end
+            end
+        end
+    end
+    return d
+end
+
+local function pick_extra()
+    local total = 0
+    for _, e in ipairs(EXTRA_POOL) do total = total + e[2] end
+    local r = math.random() * total
+    for _, e in ipairs(EXTRA_POOL) do
+        r = r - e[2]
+        if r <= 0 then return e[1] end
+    end
+    return EXTRA_POOL[1][1]
+end
+
+local function place_extras(entitiesOut, width, height, topology)
+    local ws = G.WorldSim
+    local w, h = ws:GetWorldSize()
+    local sources = {}
+    for y = 0, h - 1 do
+        for x = 0, w - 1 do
+            -- land and the void ring at the map's border: extras go in the middle of the open
+            -- sea, not out by the edge (which is what made vanilla's corners hard to reach)
+            if not G.IsOceanTile(ws:GetTile(x, y)) then sources[#sources + 1] = y * w + x end
+        end
+    end
+    for _, prefab in ipairs(LANDMARKS) do
+        for _, e in ipairs(entitiesOut[prefab] or {}) do
+            if e.x and e.z then
+                local tx = math.floor(e.x / 4 + w / 2 + 0.5)
+                local ty = math.floor(e.z / 4 + h / 2 + 0.5)
+                if tx >= 0 and tx < w and ty >= 0 and ty < h then sources[#sources + 1] = ty * w + tx end
+            end
+        end
+    end
+    local d = distance_map(w, h, sources)
+
+    local obj_layout = G.require("map/object_layout")
+    local zl = zero_margin_layouts(obj_layout)
+    -- inside the border: vanilla's scan keeps 16 tiles off it, and wraps in x, so the left
+    -- side needs a layout's width more (see SLACK)
+    local edge, edge_left = EDGE + 10, EDGE + 28
+    local placed = 0
+    for _ = 1, EXTRA_MAX * 2 do
+        if placed >= EXTRA_MAX then break end
+        -- the emptiest tile left
+        local best, bi = -1, nil
+        for y = edge, h - 1 - edge do
+            for x = edge_left, w - 1 - edge do
+                local i = y * w + x
+                local v = d[i] or 0
+                if v > best and G.IsOceanTile(ws:GetTile(x, y)) then best, bi = v, i end
+            end
+        end
+        if bi == nil or best < EXTRA_CLEAR then break end
+        local cx, cy = bi % w, math.floor(bi / w)
+        local name = pick_extra()
+        local side = layout_side(obj_layout, name)
+        local x0, y0 = cx - math.floor(side / 2), cy - math.floor(side / 2)
+        local p = { x = x0 - SLACK - 1, y = y0 - SLACK - 1, margin = SLACK + 1, side = side, name = name, how = "open ocean", mean = best }
+        -- clear the random props on the square (their reservations go with them)
+        local fx0, fy0, fx1, fy1 = free_square(p)
+        for prefab, list in pairs(entitiesOut) do
+            for k = #list, 1, -1 do
+                local e = list[k]
+                if e.x and e.z then
+                    local tx, ty = e.x / 4 + w / 2, e.z / 4 + h / 2
+                    if tx >= fx0 - 1 and tx < fx1 + 2 and ty >= fy0 - 1 and ty < fy1 + 2 then table.remove(list, k) end
+                end
+            end
+        end
+        local tile = ws:GetTile(cx, cy)
+        local add_fn = {
+            fn = function(prefab, points_x, points_y, idx, out, ww, hh, prefab_list, prefab_data, rand_offset)
+                G.PopulateWorld_AddEntity(prefab, points_x[idx], points_y[idx], tile, out, ww, hh, prefab_list, prefab_data, rand_offset)
+            end,
+            args = { entitiesOut = entitiesOut, width = width, height = height, rand_offset = true, debug_prefab_list = {} },
+        }
+        local counter = { n = 0 }
+        local world = square_world(ws, fx0, fy0, fx1, fy1, counter, tile)
+        -- inside the square, the cleared props' reservations don't count
+        local inner = world
+        world = G.setmetatable({}, { __index = function(_, k)
+            if k == "IsTileReserved" then
+                return function(_, x, y) return x < fx0 or x > fx1 or y < fy0 or y > fy1 end
+            end
+            return inner[k]
+        end })
+        G.Ocean_SetWorldForOceanGen(world)
+        local ok, err = G.pcall(vanilla_place, { [name] = { count = 1 } }, add_fn, zl, tile, 0, topology, width, height)
+        G.Ocean_SetWorldForOceanGen(ws)
+        if ok and counter.n > 0 then
+            placed = placed + 1
+            log("%s at %d,%d (open ocean, %d tiles from anything)", name, cx, cy, best)
+        elseif not ok then
+            log("%s at %d,%d failed: %s", name, cx, cy, tostring(err))
+        end
+        -- this spot is taken either way: nothing else within EXTRA_SPACING
+        for y = math.max(0, cy - EXTRA_SPACING), math.min(h - 1, cy + EXTRA_SPACING) do
+            for x = math.max(0, cx - EXTRA_SPACING), math.min(w - 1, cx + EXTRA_SPACING) do
+                d[y * w + x] = 0
+            end
+        end
+    end
+end
+
+---------------------------------------------------------------------------
 -- Debug: the final tile map in the log, one run-length encoded row per line
 ---------------------------------------------------------------------------
 
@@ -856,6 +1011,10 @@ G.PopulateOcean = function(spawnFn, entitiesOut, width, height, ocean_contents, 
     for _, p in ipairs(mine) do
         local okc, removed = G.pcall(clear_square, entitiesOut, marks, p, width, height)
         if okc and removed > 0 then log("cleared %d ocean props from %s's square", removed, p.name) end
+    end
+    if OCEAN_EXTRAS then
+        local oke, err2 = G.pcall(place_extras, entitiesOut, width, height, topology)
+        if not oke then log("error placing ocean extras: %s", tostring(err2)) end
     end
     if DEBUG_MAP then dump_map("post") end
 end

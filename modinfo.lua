@@ -34,6 +34,16 @@ configuration_options = {
         default = true,
     },
     {
+        name = "ocean_extras",
+        label = "Things in the open ocean",
+        hover = "Fill the emptiest open ocean with vanilla pieces: sunken treasure, wrecks, salt ponds and barnacle patches.",
+        options = {
+            { description = "Yes", data = true },
+            { description = "No", data = false },
+        },
+        default = true,
+    },
+    {
         name = "debug_map",
         label = "Debug: tile map in the log",
         hover = "Print the generated tile map to the server log. For testing only.",

@@ -11,7 +11,8 @@ COL = {"L": (150, 170, 90), "#": (0, 0, 0), "c": (120, 190, 230), "s": (60, 130,
 MARK = {"monkeyqueen": ((255, 40, 40), 6, "MoonQuay"), "hermithouse_construction1": ((255, 120, 200), 6, "Pearl"),
         "oceanwhirlbigportal": ((255, 150, 0), 6, "Whirl"), "crabking_spawner": ((255, 230, 0), 5, "CK"),
         "multiplayer_portal": ((255, 0, 255), 5, "Spawn"), "watertree_pillar": ((0, 255, 120), 3, None),
-        "saltstack": ((255, 255, 255), 2, None)}
+        "saltstack": ((255, 255, 255), 2, None), "sunkenchest": ((255, 200, 40), 6, "Chest"),
+        "boat": ((200, 120, 60), 6, "Wreck"), "waterplant": ((180, 255, 80), 3, None)}
 
 
 def load_maps(tag):
@@ -62,8 +63,13 @@ def ents(tag, w, h):
     for p in MARK:
         m = re.search(r'tablefunctions\["ents_%s_fn"\] = function\(\)\nreturn (.*)\n' % p, s)
         if m:
-            res[p] = [(float(x) / 4 + w / 2, float(z) / 4 + h / 2)
-                      for z, x in re.findall(r"z=(-?[\d.]+),x=(-?[\d.]+)", m.group(1))]
+            # records are {x=..,z=..} or {z=..,x=..}, sometimes with a data={..} field in between
+            res[p], cur = [], {}
+            for k, v in re.findall(r"(?<![A-Za-z_])([xz])=(-?[\d.]+)", m.group(1)):
+                cur[k] = float(v)
+                if "x" in cur and "z" in cur:
+                    res[p].append((cur["x"] / 4 + w / 2, cur["z"] / 4 + h / 2))
+                    cur = {}
     return res
 
 
