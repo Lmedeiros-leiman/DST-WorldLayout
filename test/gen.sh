@@ -12,10 +12,14 @@
 # R2 small world_size, all options on, minor_waterlogged=4.
 # Exits nonzero if any world timed out (no "Sim paused" within 240 s) or logged a LUA ERROR.
 T=${DST_TEST:-$HOME/.cache/dsttest}; C=$1; n=$2
+stop() {  # SIGTERM this cluster's server, SIGKILL it after 30 s
+  pkill -f -- "-cluster $C -shard Master" 2>/dev/null
+  for _ in $(seq 1 30); do pgrep -f -- "-cluster $C -shard Master" >/dev/null || return 0; sleep 1; done
+  pkill -9 -f -- "-cluster $C -shard Master" 2>/dev/null; sleep 1
+}
 mkdir -p "$T/out"; fail=0
 for k in $(seq 1 "$n"); do
-  pkill -f -- "-cluster $C -shard Master" 2>/dev/null
-  while pgrep -f -- "-cluster $C -shard Master" >/dev/null; do sleep 1; done
+  stop
   rm -rf "$T/data/DoNotStarveTogether/$C/Master/save"
   L=$T/data/DoNotStarveTogether/$C/Master/server_log.txt
   ( cd "$T/server/bin64" && LD_LIBRARY_PATH=$T/lib/usr/lib exec ./dontstarve_dedicated_server_nullrenderer_x64 \
@@ -24,8 +28,7 @@ for k in $(seq 1 "$n"); do
   for _ in $(seq 1 240); do sleep 1; grep -q "Sim paused\|LUA ERROR" "$L" 2>/dev/null && break; done
   # the server can outlive a plain kill of the subshell; stop it by its command line so the
   # next world (or another run on this cluster) finds the ports free
-  kill $pid 2>/dev/null; pkill -f -- "-cluster $C -shard Master" 2>/dev/null; wait $pid 2>/dev/null
-  while pgrep -f -- "-cluster $C -shard Master" >/dev/null; do sleep 1; done
+  kill $pid 2>/dev/null; stop; wait $pid 2>/dev/null
   tag=$(date +%s)_${C}_$k
   grep -aE "GWGT|WorldLayout|PANIC|LUA ERROR|Placed .* ocean set pieces|seed:|missing required" "$L" > "$T/out/${tag}_log.txt"
   sess=$(ls -d "$T/data/DoNotStarveTogether/$C/Master/save/session/"* 2>/dev/null | head -1)

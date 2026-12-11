@@ -339,7 +339,7 @@ local function piece_list(map_side, counts)
     }
     local forest = { key = "waterlogged", name = "Waterlogged1", margin = 5, cross = true, from = "Waterlogged1" }
     local function salt(name) return { key = "salt", name = name, margin = 5, cross = true, from = name } end
-    -- small salt ponds alternate with forests so both reach the crossings
+    -- small salt ponds alternate with forests so both get a share of the best bays
     local ponds, forests = {}, counts.Waterlogged1 or 0
     for _ = 1, counts.BrinePool1 or 0 do ponds[#ponds + 1] = salt("BrinePool1") end
     local big = {}
