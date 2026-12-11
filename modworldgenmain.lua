@@ -912,6 +912,62 @@ local function pick(pool)
     return pool[1][1]
 end
 
+-- An extra lands in water that's already there, after vanilla's ocean blend has run. Its layout
+-- paints its own water (a wreck's square is swell, a forest's ring is coastal), which shows as
+-- a square patch. Put the plain water back as it was, then shade the water around the forest's
+-- or pond's turf the way vanilla's blend does around the prefill ones (measured in test worlds:
+-- coastal 1 tile out, swell to about 4, then whatever was there).
+-- Shallows by distance from the turf (coastal up to COASTAL_TO, swell up to SWELL_TO), the
+-- distance shifted by smooth noise (+-NOISE, varying over NOISE_CELL tiles) so the edge wanders
+-- like vanilla's blend instead of tracing the turf
+local COASTAL_TO, SWELL_TO, NOISE, NOISE_CELL = 2, 3.5, 1.5, 4
+local function blend_extra(ws, w, h, x0, y0, x1, y1, before)
+    local WT = G.WORLD_TILES
+    local rank = { [WT.OCEAN_ROUGH] = 1, [WT.OCEAN_SWELL] = 2, [WT.OCEAN_COASTAL] = 3, [WT.OCEAN_COASTAL_SHORE] = 4 }
+    local src = {}
+    for y = y0, y1 do
+        for x = x0, x1 do
+            local t, was = ws:GetTile(x, y), before[y * w + x]
+            if rank[t] and was ~= nil and was ~= t then ws:SetTile(x, y, was) end
+            if t == WT.OCEAN_WATERLOG or t == WT.OCEAN_BRINEPOOL then src[#src + 1] = { x, y } end
+        end
+    end
+    if #src == 0 then return end
+    local B = math.ceil(SWELL_TO + NOISE)
+    -- value noise: random corners every NOISE_CELL tiles, bilinear in between
+    local gx0, gy0 = x0 - B, y0 - B
+    local grid = {}
+    local function corner(i, j)
+        local k = j * 1000 + i
+        if grid[k] == nil then grid[k] = (math.random() * 2 - 1) * NOISE end
+        return grid[k]
+    end
+    local function noise(x, y)
+        local fx, fy = (x - gx0) / NOISE_CELL, (y - gy0) / NOISE_CELL
+        local i, j = math.floor(fx), math.floor(fy)
+        local u, v = fx - i, fy - j
+        local a = corner(i, j) * (1 - u) + corner(i + 1, j) * u
+        local b = corner(i, j + 1) * (1 - u) + corner(i + 1, j + 1) * u
+        return a * (1 - v) + b * v
+    end
+    for y = math.max(0, y0 - B), math.min(h - 1, y1 + B) do
+        for x = math.max(0, x0 - B), math.min(w - 1, x1 + B) do
+            local t = ws:GetTile(x, y)
+            if rank[t] then
+                local d = math.huge
+                for _, c in ipairs(src) do
+                    local dd = math.max(math.abs(x - c[1]), math.abs(y - c[2]))
+                    if dd < d then d = dd end
+                end
+                d = d + noise(x, y)
+                local want = (d <= COASTAL_TO and WT.OCEAN_COASTAL) or (d <= SWELL_TO and WT.OCEAN_SWELL) or nil
+                -- only ever shallower than what's there
+                if want and rank[want] > rank[t] then ws:SetTile(x, y, want) end
+            end
+        end
+    end
+end
+
 local function place_extras(entitiesOut, width, height, topology)
     local ws = G.WorldSim
     local WT = G.WORLD_TILES
@@ -1031,6 +1087,11 @@ local function place_extras(entitiesOut, width, height, topology)
                 return inner[k]
             end })
             local marks = entity_marks(entitiesOut)
+            -- the water under the square (and the column/row past it the layout writes), to put back
+            local before = {}
+            for y = fy0, fy1 + 1 do
+                for x = fx0, fx1 + 1 do before[y * w + x] = ws:GetTile(x, y) end
+            end
             G.Ocean_SetWorldForOceanGen(world)
             local ok, err = G.pcall(vanilla_place, { [name] = { count = 1 } }, add_fn, zl, tile, 0, topology, width, height)
             G.Ocean_SetWorldForOceanGen(ws)
@@ -1065,6 +1126,7 @@ local function place_extras(entitiesOut, width, height, topology)
                         end
                     end
                 end
+                blend_extra(ws, w, h, fx0, fy0, fx1 + 1, fy1 + 1, before)
                 log("%s at %d,%d (open ocean, %d tiles from anything)", name, cx, cy, best)
                 -- nothing else within EXTRA_SPACING of a placed piece
                 for y = math.max(0, cy - EXTRA_SPACING), math.min(h - 1, cy + EXTRA_SPACING) do
