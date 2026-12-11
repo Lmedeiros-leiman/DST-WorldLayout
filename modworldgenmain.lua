@@ -966,97 +966,121 @@ local function place_extras(entitiesOut, width, height, topology)
     -- spot farthest from them, so they scatter over the map instead of sharing one stretch
     local md = nil
     local placed, full = 0, false
-    for _ = 1, total * 2 do
-        if placed >= total or #queue == 0 then break end
+    local MAX_TRIES = 5
+    local guard = 0
+    while #queue > 0 and guard < total * 8 do
+        guard = guard + 1
         local q = queue[1]
         local spread = q.minor and md ~= nil
+        local side, half = q.side, math.floor(q.side / 2)
+        -- centers whose square (free_square below: layout +- SLACK) stays inside vanilla's
+        -- scan, with the left side's wrap rule (layout top-left at least EDGE + side - 1 out)
+        local xmin = math.max(edge_left, EDGE + side + half + SLACK)
+        local xmax = math.min(w - 1 - edge, w - 1 - EDGE - (side - 1 - half) - SLACK)
+        local ymin = math.max(edge, EDGE + half + SLACK)
+        local ymax = math.min(h - 1 - edge, h - 1 - EDGE - (side - 1 - half) - SLACK)
+        q.rejected = q.rejected or {}
         -- the emptiest tile left (for a small forest after the first: the farthest from the
         -- others among the empty ones)
         local best, bi, bs = -1, nil, -1
-        for y = edge, h - 1 - edge do
-            for x = edge_left, w - 1 - edge do
+        for y = ymin, ymax do
+            for x = xmin, xmax do
                 local i = y * w + x
                 local v = d[i] or 0
-                if v >= EXTRA_CLEAR and ocean[i] then
+                if v >= EXTRA_CLEAR and ocean[i] and not q.rejected[i] then
                     local s = spread and md[i] or v
                     if s > bs or (s == bs and v > best) then bs, best, bi = s, v, i end
                 end
             end
         end
-        if bi == nil then full = true; break end
-        local cx, cy = bi % w, math.floor(bi / w)
-        local name = q.name
-        local side = layout_side(obj_layout, name)
-        local x0, y0 = cx - math.floor(side / 2), cy - math.floor(side / 2)
-        local p = { x = x0 - SLACK - 1, y = y0 - SLACK - 1, margin = SLACK + 1, side = side, name = name, how = "open ocean", mean = best }
-        local fx0, fy0, fx1, fy1 = free_square(p)
-        local tile = ws:GetTile(cx, cy)
-        local add_fn = {
-            fn = function(prefab, points_x, points_y, idx, out, ww, hh, prefab_list, prefab_data, rand_offset)
-                G.PopulateWorld_AddEntity(prefab, points_x[idx], points_y[idx], tile, out, ww, hh, prefab_list, prefab_data, rand_offset)
-            end,
-            args = { entitiesOut = entitiesOut, width = width, height = height, rand_offset = true, debug_prefab_list = {} },
-        }
-        local counter = { n = 0 }
-        local inner = square_world(ws, fx0, fy0, fx1, fy1, counter, tile)
-        -- inside the square only random props' reservations are ignored; a set piece's tile
-        -- (or the one past it that its layout writes) still blocks
-        local function layout_tile(x, y)
-            local lt = state.layout_tiles
-            return lt[y * 100000 + x] or lt[y * 100000 + x - 1] or lt[(y - 1) * 100000 + x]
-                or lt[(y - 1) * 100000 + x - 1]
-        end
-        local world = G.setmetatable({}, { __index = function(_, k)
-            if k == "IsTileReserved" then
-                return function(_, x, y)
-                    return x < fx0 or x > fx1 or y < fy0 or y > fy1 or layout_tile(x, y) or false
-                end
-            end
-            return inner[k]
-        end })
-        local marks = entity_marks(entitiesOut)
-        G.Ocean_SetWorldForOceanGen(world)
-        local ok, err = G.pcall(vanilla_place, { [name] = { count = 1 } }, add_fn, zl, tile, 0, topology, width, height)
-        G.Ocean_SetWorldForOceanGen(ws)
-        if ok and counter.n > 0 then
-            placed = placed + 1
+        if bi == nil then
+            -- no room for this piece; smaller ones may still fit
+            full = true
+            log("%s: no empty ocean left for it", q.name)
             table.remove(queue, 1)
-            if q.minor then
-                minor_placed = minor_placed + 1
-                md = md or {}
-                for y = 0, h - 1 do
-                    local dy = math.abs(y - cy)
-                    for x = 0, w - 1 do
-                        local i, dd = y * w + x, math.max(math.abs(x - cx), dy)
-                        if md[i] == nil or dd < md[i] then md[i] = dd end
+        else
+            local cx, cy = bi % w, math.floor(bi / w)
+            local name = q.name
+            local x0, y0 = cx - half, cy - half
+            local p = { x = x0 - SLACK - 1, y = y0 - SLACK - 1, margin = SLACK + 1, side = side, name = name, how = "open ocean", mean = best }
+            local fx0, fy0, fx1, fy1 = free_square(p)
+            local tile = ws:GetTile(cx, cy)
+            local add_fn = {
+                fn = function(prefab, points_x, points_y, idx, out, ww, hh, prefab_list, prefab_data, rand_offset)
+                    G.PopulateWorld_AddEntity(prefab, points_x[idx], points_y[idx], tile, out, ww, hh, prefab_list, prefab_data, rand_offset)
+                end,
+                args = { entitiesOut = entitiesOut, width = width, height = height, rand_offset = true, debug_prefab_list = {} },
+            }
+            local counter = { n = 0 }
+            local inner = square_world(ws, fx0, fy0, fx1, fy1, counter, tile)
+            -- inside the square only random props' reservations are ignored; a set piece's tile
+            -- (or the one past it that its layout writes) still blocks
+            local function layout_tile(x, y)
+                local lt = state.layout_tiles
+                return lt[y * 100000 + x] or lt[y * 100000 + x - 1] or lt[(y - 1) * 100000 + x]
+                    or lt[(y - 1) * 100000 + x - 1]
+            end
+            local world = G.setmetatable({}, { __index = function(_, k)
+                if k == "IsTileReserved" then
+                    return function(_, x, y)
+                        return x < fx0 or x > fx1 or y < fy0 or y > fy1 or layout_tile(x, y) or false
                     end
                 end
-            end
-            -- the random props that were on the square go (spawner props stay where there are
-            -- few of them: some, like the barnacles', feed a required prefab)
-            for prefab, list in pairs(entitiesOut) do
-                local keep = not RANDOM_PROPS[prefab]
-                    or (prefab:find("spawner", 1, true) and (marks[prefab] or 0) <= 3)
-                if not keep then
-                    for k = math.min(#list, marks[prefab] or 0), 1, -1 do
-                        local e = list[k]
-                        if e.x and e.z then
-                            local tx, ty = e.x / 4 + w / 2, e.z / 4 + h / 2
-                            if tx >= fx0 - 1 and tx < fx1 + 2 and ty >= fy0 - 1 and ty < fy1 + 2 then
-                                table.remove(list, k)
+                return inner[k]
+            end })
+            local marks = entity_marks(entitiesOut)
+            G.Ocean_SetWorldForOceanGen(world)
+            local ok, err = G.pcall(vanilla_place, { [name] = { count = 1 } }, add_fn, zl, tile, 0, topology, width, height)
+            G.Ocean_SetWorldForOceanGen(ws)
+            if ok and counter.n > 0 then
+                placed = placed + 1
+                table.remove(queue, 1)
+                if q.minor then
+                    minor_placed = minor_placed + 1
+                    md = md or {}
+                    for y = 0, h - 1 do
+                        local dy = math.abs(y - cy)
+                        for x = 0, w - 1 do
+                            local i, dd = y * w + x, math.max(math.abs(x - cx), dy)
+                            if md[i] == nil or dd < md[i] then md[i] = dd end
+                        end
+                    end
+                end
+                -- the random props that were on the square go (spawner props stay where there are
+                -- few of them: some, like the barnacles', feed a required prefab)
+                for prefab, list in pairs(entitiesOut) do
+                    local keep = not RANDOM_PROPS[prefab]
+                        or (prefab:find("spawner", 1, true) and (marks[prefab] or 0) <= 3)
+                    if not keep then
+                        for k = math.min(#list, marks[prefab] or 0), 1, -1 do
+                            local e = list[k]
+                            if e.x and e.z then
+                                local tx, ty = e.x / 4 + w / 2, e.z / 4 + h / 2
+                                if tx >= fx0 - 1 and tx < fx1 + 2 and ty >= fy0 - 1 and ty < fy1 + 2 then
+                                    table.remove(list, k)
+                                end
                             end
                         end
                     end
                 end
-            end
-            log("%s at %d,%d (open ocean, %d tiles from anything)", name, cx, cy, best)
-        elseif not ok then
-            log("%s at %d,%d failed: %s", name, cx, cy, tostring(err))
-        end
-        -- this spot is taken either way: nothing else within EXTRA_SPACING
-        for y = math.max(0, cy - EXTRA_SPACING), math.min(h - 1, cy + EXTRA_SPACING) do
-            for x = math.max(0, cx - EXTRA_SPACING), math.min(w - 1, cx + EXTRA_SPACING) do
-                d[y * w + x] = 0
+                log("%s at %d,%d (open ocean, %d tiles from anything)", name, cx, cy, best)
+                -- nothing else within EXTRA_SPACING of a placed piece
+                for y = math.max(0, cy - EXTRA_SPACING), math.min(h - 1, cy + EXTRA_SPACING) do
+                    for x = math.max(0, cx - EXTRA_SPACING), math.min(w - 1, cx + EXTRA_SPACING) do
+                        d[y * w + x] = 0
+                    end
+                end
+            else
+                if not ok then log("%s at %d,%d failed: %s", name, cx, cy, tostring(err)) end
+                -- this center doesn't take this piece; the spot stays open for the smaller ones
+                q.tries = (q.tries or 0) + 1
+                for y = cy - 3, cy + 3 do
+                    for x = cx - 3, cx + 3 do q.rejected[y * w + x] = true end
+                end
+                if q.tries >= MAX_TRIES then
+                    log("%s: dropped after %d spots that didn't take it", name, q.tries)
+                    table.remove(queue, 1)
+                end
             end
         end
     end

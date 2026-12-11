@@ -39,9 +39,11 @@ fi
 
 [[ -z ${1:-} ]] || die "usage: pack.sh [--record test|live]"
 [[ -z $(git status --porcelain) ]] || die "uncommitted changes: commit first, so the build matches a commit"
-# World generation needs a game server to test (test/gen.sh); here every file must at least parse.
+# World generation needs a game server to test (test/gen.sh); here every file must at least parse
+# as Lua 5.1, the game's Lua (LuaJIT would also accept goto and other 5.2 syntax).
+command -v luac5.1 > /dev/null || die "luac5.1 not found"
 for f in modinfo.lua modmain.lua modworldgenmain.lua; do
-    luajit -bl "$f" > /dev/null 2>&1 || die "$f doesn't parse"
+    luac5.1 -p "$f" || die "$f doesn't parse as Lua 5.1"
 done
 
 rm -rf "$OUT"
