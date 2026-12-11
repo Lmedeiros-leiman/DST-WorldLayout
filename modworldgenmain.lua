@@ -974,14 +974,15 @@ local function place_extras(entitiesOut, width, height, topology)
         local spread = q.minor and md ~= nil
         local side, half = q.side, math.floor(q.side / 2)
         -- centers vanilla's scan reaches (findLayoutPositions: starts x in [EDGE, w - EDGE -
-        -- side - 1], same for y). The layout may start anywhere in center - half +- SLACK. Right,
-        -- top and bottom: every one of those starts inside the scan range. Left: the scan wraps
-        -- in x, and a jump across the wrap lands at most side past EDGE, so the rightmost start
-        -- must reach EDGE + side. A center the scan still misses is retried elsewhere (tries).
+        -- side - 1], same for y). The layout may start anywhere in center - half +- SLACK.
+        -- y advances one row at a time, so one of those starts inside the range is enough. x
+        -- jumps on failures: on the right every start stays inside the range; on the left the
+        -- scan wraps, and a jump across the wrap lands at most side past EDGE, so the rightmost
+        -- start must reach EDGE + side. A center the scan still misses is retried elsewhere.
         local xmin = math.max(edge_left, EDGE + side + half - SLACK)
         local xmax = math.min(w - 1 - edge, w - EDGE - side - 1 + half - SLACK)
-        local ymin = math.max(edge, EDGE + half + SLACK)
-        local ymax = math.min(h - 1 - edge, h - EDGE - side - 1 + half - SLACK)
+        local ymin = math.max(edge, EDGE + half - SLACK)
+        local ymax = math.min(h - 1 - edge, h - EDGE - side - 1 + half + SLACK)
         q.rejected = q.rejected or {}
         -- the emptiest tile left (for a small forest after the first: the farthest from the
         -- others among the empty ones)
