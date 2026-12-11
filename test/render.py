@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-"""render.py [dir/] <tag>...: reads <tag>_log.txt (server log lines) and <tag>_save.lua; draw the last generation attempt of each world, with holes and key setpieces."""
+"""render.py [dir/] <tag>...: reads <tag>_log.txt (server log lines) and <tag>_save.lua; draw the last generation attempt of each world, with key setpieces."""
 import re, sys
-from collections import deque
 import numpy as np
 from PIL import Image, ImageDraw
 
@@ -27,33 +26,6 @@ def load_maps(tag):
     return {k: np.array([list(v[y]) for y in sorted(v)]) for k, v in maps.items()}
 
 
-def holes(pre):
-    h, w = pre.shape
-    water = pre != "L"
-    seen = np.zeros((h, w), int)
-    q = deque((y, x) for y in range(h) for x in (0, w - 1) if water[y, x])
-    q.extend((y, x) for x in range(w) for y in (0, h - 1) if water[y, x])
-    for y, x in q:
-        seen[y, x] = -1
-    while q:
-        y, x = q.popleft()
-        for ny, nx in ((y + 1, x), (y - 1, x), (y, x + 1), (y, x - 1)):
-            if 0 <= ny < h and 0 <= nx < w and water[ny, nx] and seen[ny, nx] == 0:
-                seen[ny, nx] = -1; q.append((ny, nx))
-    comps, cid = [], 0
-    for sy in range(h):
-        for sx in range(w):
-            if water[sy, sx] and seen[sy, sx] == 0:
-                cid += 1; seen[sy, sx] = cid; q = deque([(sy, sx)]); cells = []
-                while q:
-                    y, x = q.popleft(); cells.append((y, x))
-                    for ny, nx in ((y + 1, x), (y - 1, x), (y, x + 1), (y, x - 1)):
-                        if 0 <= ny < h and 0 <= nx < w and water[ny, nx] and seen[ny, nx] == 0:
-                            seen[ny, nx] = cid; q.append((ny, nx))
-                comps.append((cid, cells))
-    return seen, comps
-
-
 def ents(tag, w, h):
     try:
         s = open(OUT + tag + "_save.lua", errors="replace").read()
@@ -75,16 +47,11 @@ def ents(tag, w, h):
 
 def render(tag, scale=2):
     maps = load_maps(tag)
-    post, pre = maps["post"], maps["pre"]
+    post = maps["post"]
     h, w = post.shape
     img = np.zeros((h, w, 3), np.uint8)
     for k, c in COL.items():
         img[post == k] = c
-    seen, comps = holes(pre)
-    big = [(cid, cells) for cid, cells in comps if len(cells) >= 20]
-    for cid, cells in big:
-        for y, x in cells:
-            img[y, x] = (img[y, x] * 0.5 + np.array([200, 60, 60]) * 0.5).astype(np.uint8)
     im = Image.fromarray(img).resize((w * scale, h * scale), Image.NEAREST)
     d = ImageDraw.Draw(im)
     for p, pts in ents(tag, w, h).items():
@@ -94,8 +61,7 @@ def render(tag, scale=2):
             if label:
                 d.text((x * scale + r + 2, y * scale - 6), label, fill=(255, 255, 255))
     im.save(OUT + tag + ".png")
-    sizes = sorted((len(c) for _, c in big), reverse=True)
-    print(tag, "holes>=20:", sizes, "map", w, "x", h)
+    print(tag, "map", w, "x", h)
 
 
 if __name__ == "__main__":

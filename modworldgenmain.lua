@@ -332,13 +332,13 @@ end
 
 local function piece_list(map_side, counts)
     local list = {
-        { key = "moonquay", room = true, layouts = { map_side >= 425 and "MonkeyIsland" or "MonkeyIslandSmall" }, margin = 12, sea = true },
-        { key = "pearl", room = true, layouts = { "HermitcrabIsland" }, margin = 10 },
-        { key = "crabking", room = true, layouts = { "CrabKing" }, margin = 8, sea = true },
-        { key = "whirlpool", room = true, layouts = { "OceanWhirlBigPortal" }, margin = 5, sea = true, keep = { { "moonquay", "pearl" }, 30 }, lunar = true },
+        { key = "moonquay", room = true, name = map_side >= 425 and "MonkeyIsland" or "MonkeyIslandSmall", margin = 12, sea = true },
+        { key = "pearl", room = true, name = "HermitcrabIsland", margin = 10 },
+        { key = "crabking", room = true, name = "CrabKing", margin = 8, sea = true },
+        { key = "whirlpool", room = true, name = "OceanWhirlBigPortal", margin = 5, sea = true, keep = { { "moonquay", "pearl" }, 30 }, lunar = true },
     }
-    local forest = { key = "waterlogged", layouts = { "Waterlogged1" }, margin = 5, cross = true, from = "Waterlogged1" }
-    local function salt(name) return { key = "salt", layouts = { name }, margin = 5, cross = true, from = name } end
+    local forest = { key = "waterlogged", name = "Waterlogged1", margin = 5, cross = true, from = "Waterlogged1" }
+    local function salt(name) return { key = "salt", name = name, margin = 5, cross = true, from = name } end
     -- small salt ponds alternate with forests so both reach the crossings
     local ponds, forests = {}, counts.Waterlogged1 or 0
     for _ = 1, counts.BrinePool1 or 0 do ponds[#ponds + 1] = salt("BrinePool1") end
@@ -375,7 +375,8 @@ local function plan(m, obj_layout, pieces, avoid)
 
     for _, p in ipairs(pieces) do
         local best = nil
-        for _, name in ipairs(p.layouts) do
+        do
+            local name = p.name
             sides[name] = sides[name] or layout_side(obj_layout, name)
             local side = sides[name]
             -- SLACK for the scan, 1 for ReserveAndPlaceLayout writing one tile past its square
@@ -444,14 +445,10 @@ local function plan(m, obj_layout, pieces, avoid)
                 if x then cand[#cand + 1] = { x = x, y = y, mean = mean, how = "bay" } end
             end
             local c = cand[1]
-            -- forests: giant beats crossing beats bay; within that, the bigger variant; then score
-            -- (a smaller square always scores higher, so score alone picks the smallest forest)
+            -- cand holds at most one: giant beats lunar beats crossing beats bay
             if c then
-                local rank = (c.how == "giant" and 30 or c.how == "crossing" and 20 or 10) + side / 5 + c.mean
-                if best == nil or rank > best.rank then
-                    best = { key = p.key, name = name, from = p.from, room = p.room, x = c.x, y = c.y, S = S, gap = c.gap,
-                        side = side, margin = mg, mean = c.mean, how = c.how, rank = rank }
-                end
+                best = { key = p.key, name = name, from = p.from, room = p.room, x = c.x, y = c.y, S = S, gap = c.gap,
+                    side = side, margin = mg, mean = c.mean, how = c.how }
             end
         end
 
@@ -478,7 +475,7 @@ local function plan(m, obj_layout, pieces, avoid)
                 forests[#forests + 1] = best
             end
         else
-            placed[#placed + 1] = { key = p.key, from = p.from, room = p.room, failed = true, name = p.layouts[1] }
+            placed[#placed + 1] = { key = p.key, from = p.from, room = p.room, failed = true, name = p.name }
         end
     end
     return placed
@@ -921,7 +918,7 @@ end
 -- distance shifted by smooth noise (+-NOISE, varying over NOISE_CELL tiles) so the edge wanders
 -- like vanilla's blend instead of tracing the turf
 local COASTAL_TO, SWELL_TO, NOISE, NOISE_CELL = 2, 3.5, 1.5, 4
-local function blend_extra(ws, w, h, x0, y0, x1, y1, before, restore_only)
+local function blend_extra(ws, w, h, x0, y0, x1, y1, before)
     local WT = G.WORLD_TILES
     local rank = { [WT.OCEAN_ROUGH] = 1, [WT.OCEAN_SWELL] = 2, [WT.OCEAN_COASTAL] = 3, [WT.OCEAN_COASTAL_SHORE] = 4 }
     local src = {}
@@ -932,7 +929,7 @@ local function blend_extra(ws, w, h, x0, y0, x1, y1, before, restore_only)
             if t == WT.OCEAN_WATERLOG or t == WT.OCEAN_BRINEPOOL then src[#src + 1] = { x, y } end
         end
     end
-    if #src == 0 or restore_only then return end
+    if #src == 0 then return end
     local B = math.ceil(SWELL_TO + NOISE)
     -- value noise: corners every NOISE_CELL tiles, bilinear in between. Corner values come from
     -- a hash of the map cell, not math.random, so the shading leaves worldgen's random stream
@@ -1135,8 +1132,6 @@ local function place_extras(entitiesOut, width, height, topology)
                 end
             else
                 if not ok then log("%s at %d,%d failed: %s", name, cx, cy, tostring(err)) end
-                -- a layout that failed partway leaves no water of its own behind
-                blend_extra(ws, w, h, fx0, fy0, fx1 + 1, fy1 + 1, before, true)
                 -- this center doesn't take this piece; the spot stays open for the smaller ones
                 q.tries = (q.tries or 0) + 1
                 for y = cy - 3, cy + 3 do

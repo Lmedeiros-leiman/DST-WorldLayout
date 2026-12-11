@@ -10,7 +10,7 @@ A Don't Starve Together server mod, named "Good World Gen tweaks" in game. Playe
 - **Giant Whirlpool near Lunar Island** (option): the Whirlpool takes the best bay whose square has at most 8 tiles of water between it and Lunar Island's coast (Meteor or Pebble Beach turf). With no such spot, or no Lunar Island, it falls back to the usual bay.
 - Moon Quay keeps 12 tiles of water from any land, so it can't be seen from the shore, and its docks can't reach land.
 - Pearl's island keeps 10 tiles of water around it, so Wagstaff's Celestial Scion arena has room.
-- Waterlogged forests and salt ponds go on the crossing between the mainland and other land masses (such as Lunar Island) first, then into coastal bays.
+- Salt ponds go on the crossing between the mainland and another land mass (such as Lunar Island) when the crossing is wide enough, otherwise into coastal bays. Waterlogged forests go into coastal bays: a forest needs a clear square about 46 tiles wide, wider than any crossing measured (28 to 34 tiles).
 - **One giant Waterlogged forest** (option): the forests are placed side by side and joined with waterlog turf. If the first forest's bay has no room for the others next to it, the plan is redone with that bay excluded (up to 4 times). The joining turf has no trees, so the forest's emptiest spots (every plant 4+ tiles from a Knobbly tree, 8+ from a Great Tree trunk) get kelp patches of 3 to 5 plants, 8 tiles apart.
 - Waterlogged and salt turf near the coast is written back after the game's ocean fill, which would otherwise punch holes in it.
 

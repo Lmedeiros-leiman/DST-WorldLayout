@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """check.py <dir/> <tag>...: per generated world, count the ocean pieces in the save and measure how far
 Moon Quay, its docks, Pearl, Crab King and the Whirlpool sit from the land that existed before they were placed.
-Needs debug_map = true (the "pre" tile map comes from the log)."""
+Needs debug_map = true (the "pre" and "post" tile maps come from the log)."""
 import re, sys
 from collections import deque
 import numpy as np
@@ -10,6 +10,20 @@ import render
 
 KEYS = ["monkeyqueen", "hermithouse_construction1", "oceanwhirlbigportal", "crabking_spawner",
         "dock_woodposts", "dock_tile_registrator", "watertree_pillar", "saltstack", "multiplayer_portal"]
+
+# constants mirrored from modworldgenmain.lua
+SLACK = 2              # free tiles around a planned square (SLACK)
+PEARL_MARGIN = 10      # HermitcrabIsland's water margin (piece_list)
+EXTRA_CLEAR = 18       # an extra's center: tiles from land and the border void (EXTRA_CLEAR)
+EXTRA_SPACING = 36     # an extra's center: no other extra center within this (EXTRA_SPACING)
+# Great Tree Trunks per Waterlogged layout (piece_list / MINOR_POOL comments)
+TRUNKS = {"Waterlogged1": 3, "Waterlogged2": 3, "Waterlogged3": 2, "Waterlogged4": 2}
+# layout side in tiles (layout_side: rows of the BG_TILES layer in map/static_layouts/*.lua)
+SIDE = {"HermitcrabIsland": 20, "AbandonedBoat1": 6, "AbandonedBoat2": 6, "OceanMonument": 8,
+        "GWGT_Waterplant1": 10, "GWGT_Waterplant2": 10}
+# a PANIC (missing required prefab) about anything the mod places in the ocean, by layout or prefab name
+OCEAN_PANIC = re.compile(r"monkey|hermitcrab|hermithouse|crabking|oceanwhirl|waterlog|watertree|brinepool|saltstack|"
+                         r"abandonedboat|\[boat\]|oceanmonument|sunkenchest|waterplant", re.I)
 
 
 def ents(tag):
@@ -47,12 +61,27 @@ def land_dist(pre):
     return d
 
 
+def mod_error(l):
+    """a pcall'd Lua error the mod logged (a "placing failed (no position; ..." is a fallback, not an error)"""
+    if "[WorldLayout]" not in l:
+        return False
+    return "error" in l or " failed: " in l or ("placing failed (" in l and "placing failed (no position" not in l)
+
+
 def check(tag):
     lines = open(render.OUT + tag + "_log.txt", errors="replace").read().splitlines()
     start = max((i for i, l in enumerate(lines) if "GWGT pre" in l), default=0)
     last = [l for l in lines[start:] if "[WorldLayout]" in l]
     attempts = sum(1 for l in lines if "GWGT pre" in l)
-    pre = render.load_maps(tag)["pre"]
+    # errors in any attempt: a retry the mod caused is still a failure
+    errors = [l for l in lines if mod_error(l) or "LUA ERROR" in l or ("PANIC" in l and OCEAN_PANIC.search(l))]
+    opts = {}
+    for l in last:
+        if "options:" in l:
+            opts = dict(re.findall(r"(\w+)=(\S+)", l))
+    pieces = opts.get("ocean_pieces") == "true"
+    maps = render.load_maps(tag)
+    pre, post = maps["pre"], maps.get("post")
     h, w = pre.shape
     d = land_dist(pre)
     e = ents(tag)
@@ -78,7 +107,6 @@ def check(tag):
         "whirl_landdist": mean_d("oceanwhirlbigportal"),
     }
     # waterlog turf in the final map: 8-connected areas of 50 tiles or more
-    post = render.load_maps(tag).get("post")
     areas = []
     if post is not None:
         wl = post == "w"
@@ -100,40 +128,76 @@ def check(tag):
     res["waterlog_areas"] = sorted(areas, reverse=True)
 
     fails = []
+    if errors:
+        fails.append(f"{len(errors)} error lines")
     for k in ("monkeyqueen", "hermithouse_construction1", "oceanwhirlbigportal", "crabking_spawner"):
         if res["counts"][k] != 1:
             fails.append(f"{k} x{res['counts'][k]}")
-    if res["docks_min_landdist"] is None or res["docks_min_landdist"] < 12:
-        fails.append(f"docks {res['docks_min_landdist']} tiles from land")
+    # Moon Quay hidden from shore, when the mod placed it (not with ocean_pieces off or left to vanilla)
+    if pieces and any(re.search(r"\] MonkeyIsland(Small)? at \d+,\d+ \(", l) for l in last):
+        if res["docks_min_landdist"] is None or res["docks_min_landdist"] < 12:
+            fails.append(f"docks {res['docks_min_landdist']} tiles from land")
     # minor forests (ocean extras) add their own trunks and areas
     minor = [m.group(1) for m in (re.search(r"\] (Waterlogged[234]) at .*\(open ocean", l) for l in last) if m]
-    trunks = 9 + sum({"Waterlogged2": 3, "Waterlogged3": 2, "Waterlogged4": 2}[n] for n in minor)
-    if res["counts"]["watertree_pillar"] != trunks:
-        fails.append(f"{res['counts']['watertree_pillar']} Great Tree Trunks, expected {trunks} (vanilla 9 + minor forests)")
+    # trunks: every Waterlogged1 the mod planned ends up placed by it or left to vanilla (which places it)
+    big = sum(1 for l in last if re.search(r"\] Waterlogged1( at \d+,\d+ \(|: .*left to vanilla)", l))
+    if pieces and big:
+        trunks = TRUNKS["Waterlogged1"] * big + sum(TRUNKS[n] for n in minor)
+        if res["counts"]["watertree_pillar"] != trunks:
+            fails.append(f"{res['counts']['watertree_pillar']} Great Tree Trunks, expected {trunks}"
+                         f" ({big} forests + {len(minor)} minor)")
+    # every small forest the option asks for, unless the ocean ran out of room
+    if opts.get("ocean_extras") == "true" and "minor_waterlogged" in opts:
+        want = int(opts["minor_waterlogged"])
+        # a small forest may be missing only when the log says there was no room for it
+        noroom = sum(1 for x in last if re.search(r"\] Waterlogged[234]: no empty ocean left for it", x))
+        if len(minor) + noroom < want:
+            fails.append(f"{len(minor)} of {want} small forests")
     # with the giant forest on, the forests must end up as one
-    # every small forest the option asks for, unless the ocean ran out of room; at most 14 others
-    for l in last:
-        m = re.search(r"minor_waterlogged=(\d+)", l)
-        if m and "ocean_extras=true" in l:
-            want = int(m.group(1))
-            # a small forest may be missing only when the log says there was no room for it
-            noroom = sum(1 for x in last if re.search(r"\] Waterlogged[234]: no empty ocean left for it", x))
-            if len(minor) > want or len(minor) + noroom < want:
-                fails.append(f"{len(minor)} of {want} small forests")
-            n = sum(1 for x in last if "(open ocean" in x) - len(minor)
-            if n > 14:
-                fails.append(f"{n} extras besides the small forests, cap is 14")
-    if any("giant_waterlogged=true" in l and "ocean_pieces=true" in l for l in last) and len(res["waterlog_areas"]) != 1 + len(minor):
+    if pieces and opts.get("giant_waterlogged") == "true" and len(res["waterlog_areas"]) != 1 + len(minor):
         fails.append(f"Waterlogged in {len(res['waterlog_areas'])} areas, expected the giant forest + {len(minor)} minor")
-    # the Whirlpool near Lunar Island: at most 8 tiles of water when the rule placed it there
+    # Pearl's arena: the layout lands anywhere in its planned core +- SLACK, and keeps PEARL_MARGIN
+    # tiles of water past that from land that was there before (its own island isn't in "pre")
     for l in last:
-        m = re.search(r"OceanWhirlBigPortal: (\d+) tiles of water to Lunar Island", l)
-        if m and int(m.group(1)) > 8:
-            fails.append(f"Whirlpool {m.group(1)} tiles of water from Lunar Island")
+        m = re.search(r"\] HermitcrabIsland at (\d+),(\d+) \(", l)
+        if m:
+            s, r = SIDE["HermitcrabIsland"], PEARL_MARGIN + SLACK
+            # logged at the free square's center, (core + core + side - 1) / 2 rounded down
+            x0, y0 = int(m.group(1)) - (s - 1) // 2, int(m.group(2)) - (s - 1) // 2
+            n = int((pre[max(0, y0 - r):y0 + s + r, max(0, x0 - r):x0 + s + r] == "L").sum())
+            if n:
+                fails.append(f"Pearl has {n} land tiles within {PEARL_MARGIN} tiles of its layout")
+    extras = [(m.group(1), int(m.group(2)), int(m.group(3))) for m in
+              (re.search(r"\] (\w+) at (\d+),(\d+) \(open ocean", l) for l in last) if m]
+    if post is not None:
+        # the mod measures from every non-ocean tile at the time: land, docks and the border void
+        solid = (pre == "L") | np.isin(post, ["L", "d", "#"])
+        k = EXTRA_CLEAR - 1
+        for name, cx, cy in extras:
+            if solid[max(0, cy - k):cy + k + 1, max(0, cx - k):cx + k + 1].any():
+                fails.append(f"{name} at {cx},{cy} within {k} tiles of land or the border")
+        # water blend: the layout lands in core +- SLACK and writes one tile past it; the mod puts
+        # that square's water back as it was. In rough water there must be no shallow patch left.
+        for name, cx, cy in extras:
+            if name not in SIDE:
+                continue  # forests and salt ponds shade their own shallows
+            s = SIDE[name]
+            x0, y0 = cx - s // 2 - SLACK, cy - s // 2 - SLACK
+            x1, y1 = x0 + s + 2 * SLACK, y0 + s + 2 * SLACK  # inclusive: the extra column/row
+            ring = post[y0 - 1:y1 + 2, x0 - 1:x1 + 2].copy()
+            ring[1:-1, 1:-1] = "r"
+            if (ring == "r").all():
+                n = int(np.isin(post[y0:y1 + 1, x0:x1 + 1], ["s", "c"]).sum())
+                if n:
+                    fails.append(f"{name} at {cx},{cy}: {n} shallow tiles in rough water")
+    # spacing: placing an extra zeroes the clearance within EXTRA_SPACING of its center (chessboard)
+    for i, (a, ax, ay) in enumerate(extras):
+        for b, bx, by in extras[i + 1:]:
+            if max(abs(ax - bx), abs(ay - by)) <= EXTRA_SPACING:
+                fails.append(f"{a} at {ax},{ay} and {b} at {bx},{by} within {EXTRA_SPACING} tiles")
     print(tag, "FAIL " + "; ".join(fails) if fails else "ok", res)
-    for l in last:
-        if "left to vanilla" in l or "error" in l:
-            print("   ", l.split("]: ", 1)[-1].strip())
+    for l in errors + [l for l in last if "left to vanilla" in l]:
+        print("   ", l.split("]: ", 1)[-1].strip())
     return not fails
 
 
