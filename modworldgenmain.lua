@@ -375,81 +375,78 @@ local function plan(m, obj_layout, pieces, avoid)
 
     for _, p in ipairs(pieces) do
         local best = nil
-        do
-            local name = p.name
-            sides[name] = sides[name] or layout_side(obj_layout, name)
-            local side = sides[name]
-            -- SLACK for the scan, 1 for ReserveAndPlaceLayout writing one tile past its square
-            local mg = p.margin + SLACK + 1
-            local S = side + 2 * mg
-            local forest = (p.key == "waterlogged")
+        local name = p.name
+        sides[name] = sides[name] or layout_side(obj_layout, name)
+        local side = sides[name]
+        -- SLACK for the scan, 1 for ReserveAndPlaceLayout writing one tile past its square
+        local mg = p.margin + SLACK + 1
+        local S = side + 2 * mg
+        local forest = (p.key == "waterlogged")
 
-            local giant = forest and GIANT_WATERLOG and #forests > 0
-            local blocked = {}
-            if p.keep then
-                for _, q in ipairs(placed) do
-                    for _, k in ipairs(p.keep[1]) do
-                        if q.key == k and not q.failed then block(blocked, w, h, q.x, q.y, q.S, p.keep[2]) end
-                    end
+        local giant = forest and GIANT_WATERLOG and #forests > 0
+        local blocked = {}
+        if p.keep then
+            for _, q in ipairs(placed) do
+                for _, k in ipairs(p.keep[1]) do
+                    if q.key == k and not q.failed then block(blocked, w, h, q.x, q.y, q.S, p.keep[2]) end
                 end
             end
-            -- forests joining the giant forest may overlap other forests' margins, not their cores
-            local allowed = {}
+        end
+        -- forests joining the giant forest may overlap other forests' margins, not their cores
+        local allowed = {}
+        for i = 0, m.N - 1 do
+            local t = taken[i]
+            allowed[i] = m.void[i] and (not p.sea or m.outer[i]) and not blocked[i]
+                and (t == nil or (giant and t == "forest"))
+                and not (forest and #forests == 0 and avoid and avoid[i])
+        end
+
+        -- leftmost top-left x for the wrap-around rule above
+        local left_min = EDGE + side + SLACK - mg
+        local xall = { left_min, m.w }
+        local c = nil
+        if giant then
+            -- next to any forest already placed: new core just past its buffer (see below)
+            local bx, by, bm = nil, nil, -1
+            for _, f in ipairs(forests) do
+                local cx0, cy0 = f.x + f.margin, f.y + f.margin
+                local fs = f.side
+                local reach = SLACK + 2
+                local xr = { math.max(left_min, cx0 - side - reach - mg), cx0 + fs + reach - mg }
+                local yr = { cy0 - side - reach - mg, cy0 + fs + reach - mg }
+                local x, y, mean = best_square(m, allowed, p.cross and m.cross or m.bay, S, xr, yr, { cores, mg, side })
+                if x and mean > bm then bx, by, bm = x, y, mean end
+            end
+            if bx then c = { x = bx, y = by, mean = bm, how = "giant" } end
+        end
+        if not c and p.lunar and WHIRLPOOL_LUNAR and m.lunar_d then
+            -- a square with a tile at most LUNAR_GAP tiles of water from Lunar Island's land;
+            -- else the usual bay
+            local near = {}
             for i = 0, m.N - 1 do
-                local t = taken[i]
-                allowed[i] = m.void[i] and (not p.sea or m.outer[i]) and not blocked[i]
-                    and (t == nil or (giant and t == "forest"))
-                    and not (forest and #forests == 0 and avoid and avoid[i])
+                near[i] = (m.lunar_d[i] or LUNAR_GAP + 2) <= LUNAR_GAP + 1
             end
-
-            -- leftmost top-left x for the wrap-around rule above
-            local left_min = EDGE + side + SLACK - mg
-            local xall = { left_min, m.w }
-            local cand = {}
-            if giant then
-                -- next to any forest already placed: new core just past its buffer (see below)
-                local bx, by, bm = nil, nil, -1
-                for _, f in ipairs(forests) do
-                    local cx0, cy0 = f.x + f.margin, f.y + f.margin
-                    local fs = f.side
-                    local reach = SLACK + 2
-                    local xr = { math.max(left_min, cx0 - side - reach - mg), cx0 + fs + reach - mg }
-                    local yr = { cy0 - side - reach - mg, cy0 + fs + reach - mg }
-                    local x, y, mean = best_square(m, allowed, p.cross and m.cross or m.bay, S, xr, yr, { cores, mg, side })
-                    if x and mean > bm then bx, by, bm = x, y, mean end
+            local x, y, mean = best_square(m, allowed, m.bay, S, xall, nil, nil, near)
+            if x then
+                local dmin = math.huge
+                for yy = y, y + S - 1 do
+                    for xx = x, x + S - 1 do dmin = math.min(dmin, m.lunar_d[yy * w + xx] or math.huge) end
                 end
-                if bx then cand[#cand + 1] = { x = bx, y = by, mean = bm, how = "giant" } end
+                c = { x = x, y = y, mean = mean, how = "lunar", gap = dmin - 1 }
             end
-            if #cand == 0 and p.lunar and WHIRLPOOL_LUNAR and m.lunar_d then
-                -- a square with a tile at most LUNAR_GAP tiles of water from Lunar Island's land;
-                -- else the usual bay
-                local near = {}
-                for i = 0, m.N - 1 do
-                    near[i] = (m.lunar_d[i] or LUNAR_GAP + 2) <= LUNAR_GAP + 1
-                end
-                local x, y, mean = best_square(m, allowed, m.bay, S, xall, nil, nil, near)
-                if x then
-                    local dmin = math.huge
-                    for yy = y, y + S - 1 do
-                        for xx = x, x + S - 1 do dmin = math.min(dmin, m.lunar_d[yy * w + xx] or math.huge) end
-                    end
-                    cand[#cand + 1] = { x = x, y = y, mean = mean, how = "lunar", gap = dmin - 1 }
-                end
-            end
-            if #cand == 0 and p.cross then
-                local x, y, mean = best_square(m, allowed, m.cross, S, xall, nil, giant and { cores, mg, side } or nil)
-                if x and mean >= CROSS_MIN then cand[#cand + 1] = { x = x, y = y, mean = mean, how = "crossing" } end
-            end
-            if #cand == 0 then
-                local x, y, mean = best_square(m, allowed, m.bay, S, xall, nil, giant and { cores, mg, side } or nil)
-                if x then cand[#cand + 1] = { x = x, y = y, mean = mean, how = "bay" } end
-            end
-            local c = cand[1]
-            -- cand holds at most one: giant beats lunar beats crossing beats bay
-            if c then
-                best = { key = p.key, name = name, from = p.from, room = p.room, x = c.x, y = c.y, S = S, gap = c.gap,
-                    side = side, margin = mg, mean = c.mean, how = c.how }
-            end
+        end
+        if not c and p.cross then
+            local x, y, mean = best_square(m, allowed, m.cross, S, xall, nil, giant and { cores, mg, side } or nil)
+            if x and mean >= CROSS_MIN then c = { x = x, y = y, mean = mean, how = "crossing" } end
+        end
+        if not c then
+            local x, y, mean = best_square(m, allowed, m.bay, S, xall, nil, giant and { cores, mg, side } or nil)
+            if x then c = { x = x, y = y, mean = mean, how = "bay" } end
+        end
+        -- giant beats lunar beats crossing beats bay: each search runs only while nothing was found
+        if c then
+            best = { key = p.key, name = name, from = p.from, room = p.room, x = c.x, y = c.y, S = S, gap = c.gap,
+                side = side, margin = mg, mean = c.mean, how = c.how }
         end
 
         if best then

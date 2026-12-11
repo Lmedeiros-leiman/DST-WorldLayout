@@ -191,7 +191,7 @@ Analysis and placement take 4 to 7 seconds per generation attempt on a laptop (x
 
 ### Test results
 
-Local dedicated server, build 765779, `world_size = "medium"`, `loop = "never"`, [test/](test) scripts; `check.py` asserts one each of `monkeyqueen`, `hermithouse_construction1`, `oceanwhirlbigportal` and `crabking_spawner`, 9 `watertree_pillar`, and docks 12 tiles or more from land.
+Local dedicated server, build 765779, `world_size = "medium"`, `loop = "never"`, [test/](test) scripts; at the time `check.py` asserted one each of `monkeyqueen`, `hermithouse_construction1`, `oceanwhirlbigportal` and `crabking_spawner`, 9 `watertree_pillar`, and docks 12 tiles or more from land.
 
 - 9 worlds after the round-2 fixes (3 with Uncompromising Mode): all pass. Docks 15 to 18 tiles from land that existed before placement, Moon Quay's queen 25 to 31, Pearl's house 19 to 23, Crab King 15 to 18. The three forests formed one waterlog area of 2,500 to 3,170 tiles in 8; in 1 the third stood apart.
 - Every room piece forced to fail its planned square: vanilla's fallback placed all four and the world generated on the first attempt.
