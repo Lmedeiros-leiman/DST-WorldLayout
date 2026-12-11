@@ -921,7 +921,7 @@ end
 -- distance shifted by smooth noise (+-NOISE, varying over NOISE_CELL tiles) so the edge wanders
 -- like vanilla's blend instead of tracing the turf
 local COASTAL_TO, SWELL_TO, NOISE, NOISE_CELL = 2, 3.5, 1.5, 4
-local function blend_extra(ws, w, h, x0, y0, x1, y1, before)
+local function blend_extra(ws, w, h, x0, y0, x1, y1, before, restore_only)
     local WT = G.WORLD_TILES
     local rank = { [WT.OCEAN_ROUGH] = 1, [WT.OCEAN_SWELL] = 2, [WT.OCEAN_COASTAL] = 3, [WT.OCEAN_COASTAL_SHORE] = 4 }
     local src = {}
@@ -932,7 +932,7 @@ local function blend_extra(ws, w, h, x0, y0, x1, y1, before)
             if t == WT.OCEAN_WATERLOG or t == WT.OCEAN_BRINEPOOL then src[#src + 1] = { x, y } end
         end
     end
-    if #src == 0 then return end
+    if #src == 0 or restore_only then return end
     local B = math.ceil(SWELL_TO + NOISE)
     -- value noise: corners every NOISE_CELL tiles, bilinear in between. Corner values come from
     -- a hash of the map cell, not math.random, so the shading leaves worldgen's random stream
@@ -1135,6 +1135,8 @@ local function place_extras(entitiesOut, width, height, topology)
                 end
             else
                 if not ok then log("%s at %d,%d failed: %s", name, cx, cy, tostring(err)) end
+                -- a layout that failed partway leaves no water of its own behind
+                blend_extra(ws, w, h, fx0, fy0, fx1 + 1, fy1 + 1, before, true)
                 -- this center doesn't take this piece; the spot stays open for the smaller ones
                 q.tries = (q.tries or 0) + 1
                 for y = cy - 3, cy + 3 do
