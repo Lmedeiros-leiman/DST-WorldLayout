@@ -934,16 +934,15 @@ local function blend_extra(ws, w, h, x0, y0, x1, y1, before)
     end
     if #src == 0 then return end
     local B = math.ceil(SWELL_TO + NOISE)
-    -- value noise: random corners every NOISE_CELL tiles, bilinear in between
-    local gx0, gy0 = x0 - B, y0 - B
-    local grid = {}
+    -- value noise: corners every NOISE_CELL tiles, bilinear in between. Corner values come from
+    -- a hash of the map cell, not math.random, so the shading leaves worldgen's random stream
+    -- (and everything placed after it) as it was.
     local function corner(i, j)
-        local k = j * 1000 + i
-        if grid[k] == nil then grid[k] = (math.random() * 2 - 1) * NOISE end
-        return grid[k]
+        local v = math.sin(i * 12.9898 + j * 78.233) * 43758.5453
+        return ((v - math.floor(v)) * 2 - 1) * NOISE
     end
     local function noise(x, y)
-        local fx, fy = (x - gx0) / NOISE_CELL, (y - gy0) / NOISE_CELL
+        local fx, fy = x / NOISE_CELL, y / NOISE_CELL
         local i, j = math.floor(fx), math.floor(fy)
         local u, v = fx - i, fy - j
         local a = corner(i, j) * (1 - u) + corner(i + 1, j) * u
