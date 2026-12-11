@@ -116,8 +116,9 @@ def check(tag):
         m = re.search(r"minor_waterlogged=(\d+)", l)
         if m and "ocean_extras=true" in l:
             want = int(m.group(1))
-            summary = next((x for x in last if "] extras: " in x), "")
-            if len(minor) > want or (len(minor) < want and "no empty ocean left" not in summary):
+            # a small forest may be missing only when the log says there was no room for it
+            noroom = sum(1 for x in last if re.search(r"\] Waterlogged[234]: no empty ocean left for it", x))
+            if len(minor) > want or len(minor) + noroom < want:
                 fails.append(f"{len(minor)} of {want} small forests")
             n = sum(1 for x in last if "(open ocean" in x) - len(minor)
             if n > 14:

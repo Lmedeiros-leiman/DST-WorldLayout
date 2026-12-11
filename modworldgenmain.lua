@@ -957,7 +957,6 @@ local function place_extras(entitiesOut, width, height, topology)
         return a.side > b.side
     end)
     local nminor, minor_placed = MINOR_WATERLOG, 0
-    local total = #queue
     local ocean = {}
     for y = edge, h - 1 - edge do
         for x = edge_left, w - 1 - edge do ocean[y * w + x] = G.IsOceanTile(ws:GetTile(x, y)) end
@@ -965,11 +964,10 @@ local function place_extras(entitiesOut, width, height, topology)
     -- chessboard distance to the small forests placed so far: each next one takes the empty
     -- spot farthest from them, so they scatter over the map instead of sharing one stretch
     local md = nil
-    local placed, full = 0, false
+    local placed, noroom = 0, 0
     local MAX_TRIES = 5
-    local guard = 0
-    while #queue > 0 and guard < total * 8 do
-        guard = guard + 1
+    -- every pass places the head piece, drops it, or counts a try (dropped at MAX_TRIES)
+    while #queue > 0 do
         local q = queue[1]
         local spread = q.minor and md ~= nil
         local side, half = q.side, math.floor(q.side / 2)
@@ -999,7 +997,7 @@ local function place_extras(entitiesOut, width, height, topology)
         end
         if bi == nil then
             -- no room for this piece; smaller ones may still fit
-            full = true
+            noroom = noroom + 1
             log("%s: no empty ocean left for it", q.name)
             table.remove(queue, 1)
         else
@@ -1088,8 +1086,8 @@ local function place_extras(entitiesOut, width, height, topology)
             end
         end
     end
-    log("extras: %d placed, %d of %d small forests%s", placed, minor_placed, nminor,
-        full and "; no empty ocean left" or "")
+    log("extras: %d placed, %d of %d small forests, %d with no room left", placed, minor_placed,
+        nminor, noroom)
 end
 
 ---------------------------------------------------------------------------
