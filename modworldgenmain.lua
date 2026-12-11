@@ -946,27 +946,46 @@ local function place_extras(entitiesOut, width, height, topology)
     -- inside the border: vanilla's scan keeps 16 tiles off it, and wraps in x, so the left
     -- side needs a layout's width more (see SLACK)
     local edge, edge_left = EDGE + 10, EDGE + 28
-    -- the minor forests take the first (emptiest) spots
-    local minor = {}
-    for k = 1, MINOR_WATERLOG do minor[k] = pick(MINOR_POOL) end
-    -- the small forests come on top of EXTRA_MAX
-    local nminor = #minor
-    local total = EXTRA_MAX + nminor
+    -- what goes out, biggest first, so a chest or a wreck never takes the room a bigger piece
+    -- needed: the small forests, then EXTRA_MAX pool picks by layout size
+    local queue = {}
+    for _ = 1, MINOR_WATERLOG do queue[#queue + 1] = { name = pick(MINOR_POOL), minor = true } end
+    for _ = 1, EXTRA_MAX do queue[#queue + 1] = { name = pick(EXTRA_POOL), minor = false } end
+    for _, q in ipairs(queue) do q.side = layout_side(obj_layout, q.name) end
+    table.sort(queue, function(a, b)
+        if a.minor ~= b.minor then return a.minor end
+        return a.side > b.side
+    end)
+    local nminor, minor_placed = MINOR_WATERLOG, 0
+    local total = #queue
+    local ocean = {}
+    for y = edge, h - 1 - edge do
+        for x = edge_left, w - 1 - edge do ocean[y * w + x] = G.IsOceanTile(ws:GetTile(x, y)) end
+    end
+    -- chessboard distance to the small forests placed so far: each next one takes the empty
+    -- spot farthest from them, so they scatter over the map instead of sharing one stretch
+    local md = nil
     local placed, full = 0, false
     for _ = 1, total * 2 do
-        if placed >= total then break end
-        -- the emptiest tile left
-        local best, bi = -1, nil
+        if placed >= total or #queue == 0 then break end
+        local q = queue[1]
+        local spread = q.minor and md ~= nil
+        -- the emptiest tile left (for a small forest after the first: the farthest from the
+        -- others among the empty ones)
+        local best, bi, bs = -1, nil, -1
         for y = edge, h - 1 - edge do
             for x = edge_left, w - 1 - edge do
                 local i = y * w + x
                 local v = d[i] or 0
-                if v > best and G.IsOceanTile(ws:GetTile(x, y)) then best, bi = v, i end
+                if v >= EXTRA_CLEAR and ocean[i] then
+                    local s = spread and md[i] or v
+                    if s > bs or (s == bs and v > best) then bs, best, bi = s, v, i end
+                end
             end
         end
-        if bi == nil or best < EXTRA_CLEAR then full = true; break end
+        if bi == nil then full = true; break end
         local cx, cy = bi % w, math.floor(bi / w)
-        local name = minor[1] or pick(EXTRA_POOL)
+        local name = q.name
         local side = layout_side(obj_layout, name)
         local x0, y0 = cx - math.floor(side / 2), cy - math.floor(side / 2)
         local p = { x = x0 - SLACK - 1, y = y0 - SLACK - 1, margin = SLACK + 1, side = side, name = name, how = "open ocean", mean = best }
@@ -1001,7 +1020,18 @@ local function place_extras(entitiesOut, width, height, topology)
         G.Ocean_SetWorldForOceanGen(ws)
         if ok and counter.n > 0 then
             placed = placed + 1
-            if name == minor[1] then table.remove(minor, 1) end
+            table.remove(queue, 1)
+            if q.minor then
+                minor_placed = minor_placed + 1
+                md = md or {}
+                for y = 0, h - 1 do
+                    local dy = math.abs(y - cy)
+                    for x = 0, w - 1 do
+                        local i, dd = y * w + x, math.max(math.abs(x - cx), dy)
+                        if md[i] == nil or dd < md[i] then md[i] = dd end
+                    end
+                end
+            end
             -- the random props that were on the square go (spawner props stay where there are
             -- few of them: some, like the barnacles', feed a required prefab)
             for prefab, list in pairs(entitiesOut) do
@@ -1030,7 +1060,7 @@ local function place_extras(entitiesOut, width, height, topology)
             end
         end
     end
-    log("extras: %d placed, %d of %d small forests%s", placed, nminor - #minor, nminor,
+    log("extras: %d placed, %d of %d small forests%s", placed, minor_placed, nminor,
         full and "; no empty ocean left" or "")
 end
 
