@@ -76,14 +76,4 @@ configuration_options = {
         },
         default = false,
     },
-    {
-        name = "hide_from_server_list",
-        label = "Hide from the server list",
-        hover = "Leave this mod out of the mod list players see in the server browser.",
-        options = {
-            { description = "Yes", data = true },
-            { description = "No", data = false },
-        },
-        default = true,
-    },
 }
