@@ -85,6 +85,8 @@ Open questions:
 
 ## Hiding the mod from the server browser
 
+Removed before the first upload (2026-12-13). With it on, a client joining a local server crashed: `forest_network` deserialization errors, then `uiclock.lua:257` (invalid number of time segs), seen once on Dec 13 and twice on Dec 10. Suspected cause, not confirmed by an A/B join: the master names server mods from the enabled list (which the wrapper edits), the client from `TheNet:GetServerModNames()`, and every networked entity carries one `net_smallbytearray` per server mod, so a missing mod would shift decoding. The mod is now an ordinary visible Workshop mod with no `modmain.lua`. What follows is the record of how the option worked.
+
 The engine builds the lobby listing's `mods_info` by calling the global `GetEnabledModsModInfoDetails()` (`scripts/mods.lua`) from C++, after `modmain.lua` has run. `modmain.lua` wraps it and drops its own entry when `hide_from_server_list` is on.
 
 Tested on a local dedicated server, build 765779, with a second mod as a control, by logging the body the server POSTs to `lobby-v2.klei.com/lobby/write`:

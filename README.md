@@ -18,8 +18,6 @@ A Don't Starve Together server mod, named "Good World Gen tweaks" in game. Playe
 
 A piece that doesn't fit, or fails to place, is left to vanilla. A world whose ocean doesn't have a piece (the classic task set) doesn't get it.
 
-**Hidden from the server browser** (option): the mod leaves itself out of the mod list in the server listing.
-
 ## Options
 
 | Option | Default | |
@@ -29,7 +27,6 @@ A piece that doesn't fit, or fails to place, is left to vanilla. A world whose o
 | `whirlpool_lunar` | on | Put the Giant Whirlpool in the water around Lunar Island (needs `ocean_pieces`) |
 | `minor_waterlogged` | 3 | Small Waterlogged forests in the open sea, 0 to 4 (needs `ocean_extras`) |
 | `ocean_extras` | on | Fill the emptiest open ocean with vanilla pieces (works with `ocean_pieces` off too) |
-| `hide_from_server_list` | on | Leave the mod out of the server browser's mod list |
 | `debug_map` | off | Print the tile map to the server log (for the tests) |
 
 ## Release
