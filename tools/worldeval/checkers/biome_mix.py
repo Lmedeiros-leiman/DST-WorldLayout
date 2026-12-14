@@ -51,28 +51,35 @@ def check(world, cat):
         if node.task:
             task_nodes.setdefault(node.task, []).append(node)
 
+    # what each node holds: one pass over the entities, each belonging to the node under it
+    held = {}   # node index -> [labels, hazard, has basics]
+    for prefab, positions in world.ents.items():
+        thing = cat.get(prefab)
+        if thing is None:
+            continue
+        for x, z in positions:
+            tx, ty = world.tile(x, z)
+            index = int(world.node_of[ty, tx])
+            if not index:   # on water or outside every node
+                continue
+            entry = held.setdefault(index, [set(), 0, False])
+            if thing.kind in KINDS and thing.interest == 2:
+                entry[0].add(thing.label)
+            entry[1] = max(entry[1], thing.danger)
+            entry[2] = entry[2] or thing.kind == "basic"
+
     node_data = {}
     counts = np.bincount(world.node_of.ravel(), minlength=len(world.nodes) + 1)
+    on_main = np.bincount(world.node_of[world.mainland].ravel(), minlength=len(world.nodes) + 1)
     for node in world.nodes:
         tiles = int(counts[node.index])
         if tiles < MIN_TILES:
             continue
-        labels, hazard, basics = set(), 0, False
-        for prefab, positions in world.ents.items():
-            thing = cat.get(prefab)
-            if thing is None:
-                continue
-            for x, z in positions:
-                tx, ty = world.tile(x, z)
-                if int(world.node_of[ty, tx]) != node.index:
-                    continue
-                if thing.kind in KINDS and thing.interest == 2:
-                    labels.add(thing.label)
-                hazard = max(hazard, thing.danger)
-                basics = basics or thing.kind == "basic"
+        labels, hazard, basics = held.get(node.index, (set(), 0, False))
         node_data[node.index] = {
             "node": node, "tiles": tiles, "labels": labels,
             "usefulness": min(len(labels), CAP), "hazard": hazard, "basics": basics,
+            "mainland": on_main[node.index] * 2 > tiles,
         }
 
     named_tasks = sorted(task_nodes)
@@ -85,7 +92,8 @@ def check(world, cat):
             return "lunar"
         return "other"
 
-    counted = list(node_data.values())
+    # headline shares are for the mainland; the task table below still lists every task
+    counted = [row for row in node_data.values() if row["mainland"] and row["node"].task]
     total_tiles = sum(row["tiles"] for row in counted)
     useful_empty = sum(row["tiles"] for row in counted if row["usefulness"] == 0)
     nothing_empty = sum(row["tiles"] for row in counted if row["usefulness"] == 0 and not row["basics"])
@@ -128,8 +136,8 @@ def check(world, cat):
                 labels_count[label] = labels_count.get(label, 0) + 1
         holds = sorted(labels_count, key=lambda label: (-labels_count[label], label))[:6]
         rooms_count = {}
-        for node in task_nodes[task]:
-            rooms_count[node.room] = rooms_count.get(node.room, 0) + 1
+        for row in nodes:
+            rooms_count[row["node"].room] = rooms_count.get(row["node"].room, 0) + 1
         rooms = sorted(rooms_count.items(), key=lambda item: (-item[1], item[0]))[:6]
         rows.append({
             "task": task,
@@ -154,6 +162,8 @@ def check(world, cat):
     notes = [
         "Usefulness counts distinct catalogue labels, not amounts; it is capped at %d." % CAP,
         "Hazard is reported separately and is not subtracted from usefulness.",
+        "The shares, median and low end are for mainland tasks only; Lunar Island and other islands appear in the table but not in those figures.",
+        "An entity on a water tile belongs to no node and is not counted here.",
         "Nodes under %d tiles are excluded from usefulness, shares, medians, and task tile totals." % MIN_TILES,
         "Unknown prefabs are not counted as useful or hazardous; %d prefab%s missing from the catalogue." % (
             len(cat.unknown(world)), " is" if len(cat.unknown(world)) == 1 else "s are"),

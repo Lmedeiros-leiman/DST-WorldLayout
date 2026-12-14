@@ -14,7 +14,7 @@ OUTING = 60
 DANGER_REACH = 20
 # A buildable base spot needs this 5x5 land footprint.
 FOOTPRINT_RADIUS = 2
-# Ignore land fragments below this size as specified by the owner.
+# A mainland smaller than this has no spots.
 MIN_LAND = 200
 # Sample count specified for the neighbourhood variety figure.
 VARIETY_PAIRS = 500
@@ -30,6 +30,7 @@ THIN = (240, 150, 40)
 def _spots(world):
     land = world.land
     parts, sizes = world.land_parts
+    parts = np.where(world.mainland, parts, 0)   # mainland only, like the other checkers
     footprint = np.zeros_like(land, dtype=bool)
     for y in range(FOOTPRINT_RADIUS, world.height - FOOTPRINT_RADIUS):
         for x in range(FOOTPRINT_RADIUS, world.width - FOOTPRINT_RADIUS):
@@ -56,7 +57,7 @@ def _label_tiles(world, cat, kinds):
 
 
 def _share(mask):
-    return round(float(np.mean(mask)) * 100, 1) if len(mask) else 100.0
+    return round(float(np.mean(mask)) * 100, 1) if len(mask) else "n/a"
 
 
 def check(world, cat):
@@ -97,7 +98,7 @@ def check(world, cat):
         median20, low20 = round(float(np.median(s20))), round(float(np.percentile(s20, 10)))
         median60, low60 = round(float(np.median(s60))), round(float(np.percentile(s60, 10)))
     else:
-        variety, median20, low20, median60, low60 = 0.0, 0, 0, 0, 0
+        variety = median20 = low20 = median60 = low60 = "n/a"
 
     figures = {
         "spots": n,
@@ -138,13 +139,14 @@ def check(world, cat):
                                (THIN, "Thin: exactly %d kinds" % SPARSE)])
     danger_layer = render.heat(image.copy(), world, np.where(spots, danger, np.nan), 0, 3)
 
-    notes = [
+    notes = [] if n else ["No spot fits a base on this map, so the shares are n/a."]
+    notes += [
         f"Interest reaches are {SHORT} and {OUTING} walking tiles; danger reach is {DANGER_REACH} walking tiles.",
         f"A spot is sparse with fewer than {SPARSE} strict kinds within {SHORT} tiles. 'Boring and safe' is sparse with danger 0.",
         "Walking uses land paths and ignores wormholes and boats.",
         f"{len(cat.unknown(world))} world prefab(s) are not in the catalogue; they are not counted as good or bad.",
         "Character-dependent value is not modelled.",
-        f"Spots require a 5x5 all-land footprint on a land mass of at least {MIN_LAND} tiles.",
+        f"Spots are on the mainland only (the largest land mass) and need a 5x5 all-land footprint; Lunar Island and other islands are not measured.",
         "Kinds are counted, not amounts: one mushroom counts the same as a field of them.",
         "Danger is the highest catalogued danger within reach; interest and danger are measured separately.",
     ]

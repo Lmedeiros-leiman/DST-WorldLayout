@@ -4,12 +4,11 @@ import math
 import numpy as np
 
 from worldeval import render
+from worldeval.world import JUMP_COST
 
 
 TITLE = "Wormholes"
 
-# Assumed tile equivalent for the 15 sanity points a wormhole costs.
-JUMP_COST = 10
 # A pair saving less than this between its own ends is treated as wasted.
 WASTED_SAVING = 40
 # Number of deterministic mainland origins used to estimate useful trips.

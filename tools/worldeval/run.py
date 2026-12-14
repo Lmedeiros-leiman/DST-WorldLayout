@@ -29,6 +29,7 @@ def cell(v):
 def report(world, results, cat):
     out = ["# %s" % world.name, "",
            "%d x %d tiles, seed %s, mods: %s" % (world.width, world.height, world.seed, ", ".join(world.mods) or "none"), ""]
+    out += ["- " + w for w in world.warnings] + ([""] if world.warnings else [])
     unknown = cat.unknown(world)
     if unknown:
         out += ["Not in the catalogue (%d): %s" % (len(unknown), ", ".join(unknown)), ""]
@@ -64,23 +65,30 @@ INDEX = [("base_anywhere", "sparse spots (%)", "sparse spots %", True),
 
 def index(summaries):
     """One row per world. The order is a draft rank: the mean of each world's rank on the figures that
-    have a better direction. It is a viewing order, not a verdict."""
+    have a better direction. Equal values share a rank, a world missing a figure takes the worst rank
+    for it, and a world with no figure at all is listed last as unranked. A viewing order, not a verdict."""
     names = sorted(summaries)
     score = {n: [] for n in names}
     for checker, figure, _, lower in INDEX:
-        vals = {n: summaries[n].get(checker, {}).get(figure) for n in names}
-        nums = {n: v for n, v in vals.items() if isinstance(v, (int, float))}
-        if lower is None or len(nums) < 2:
+        if lower is None:
             continue
-        order = sorted(nums, key=lambda n: nums[n] if lower else -nums[n])
-        for rank, n in enumerate(order):
-            score[n].append(rank)
+        nums = {n: summaries[n].get(checker, {}).get(figure) for n in names}
+        nums = {n: v for n, v in nums.items() if isinstance(v, (int, float)) and not isinstance(v, bool)}
+        if len(nums) < 2:
+            continue
+        distinct = sorted(set(nums.values()), reverse=not lower)
+        for n in names:
+            score[n].append(distinct.index(nums[n]) if n in nums else len(distinct))
+    has_data = {n: any(isinstance(v, (int, float)) for figs in summaries[n].values() for v in figs.values())
+                for n in names}
     mean = {n: (sum(v) / len(v) if v else 0.0) for n, v in score.items()}
+    ranked = sorted((n for n in names if has_data[n]), key=lambda n: (mean[n], n))
+    unranked = [n for n in names if not has_data[n]]
     out = ["# Worlds", "", "Best draft rank first. Each world's folder has its report and maps.", "",
            "| world | " + " | ".join(h for _, _, h, _ in INDEX) + " |", "|---|" + "---:|" * len(INDEX)]
-    for n in sorted(names, key=lambda n: (mean[n], n)):
+    for n in ranked + unranked:
         cells = [cell(summaries[n].get(c, {}).get(f, "")) for c, f, _, _ in INDEX]
-        out.append("| [%s](%s/report.md) | " % (n, n) + " | ".join(cells) + " |")
+        out.append("| [%s](%s/report.md)%s | " % (n, n, "" if has_data[n] else " (unranked)") + " | ".join(cells) + " |")
     return "\n".join(out) + "\n"
 
 
@@ -94,12 +102,21 @@ def main():
     for p in args.saves:
         p = os.path.expanduser(p)
         paths += sorted(glob.glob(os.path.join(p, "*_save.lua"))) if os.path.isdir(p) else [p]
-    mods = discover(set(filter(None, args.only.split(","))))
+    only = set(filter(None, args.only.split(",")))
+    mods = discover(only)
+    unknown = only - {m.__name__.split(".")[-1] for m in mods}
+    if unknown:
+        sys.exit("no such checker: %s (have: %s)" % (", ".join(sorted(unknown)),
+                                                     ", ".join(m.__name__.split(".")[-1] for m in discover())))
     cat = catalog.load()
     failed = False
     summaries = {}
     for path in paths:
         world = worldmod.load(path)
+        base, k = world.name, 2
+        while world.name in summaries:      # two saves with the same name: keep both
+            world.name = "%s-%d" % (base, k)
+            k += 1
         folder = os.path.join(args.out, world.name)
         os.makedirs(folder, exist_ok=True)
         results = []

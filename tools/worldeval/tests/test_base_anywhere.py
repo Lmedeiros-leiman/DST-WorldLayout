@@ -19,8 +19,9 @@ class BaseAnywhere(unittest.TestCase):
         self.assertGreater(result["figures"]["nothing strict within 60 (%)"], 0.0)
 
     def test_separate_island_does_not_count(self):
-        w = worldmod.synthetic(["#########..#########" for _ in range(9)], ents={"pigking": [(15, 4)]})
+        w = worldmod.synthetic(["#" * 30 + ".." + "#" * 9 for _ in range(9)], ents={"pigking": [(35, 4)]})
         result = base_anywhere.check(w, self.cat)
+        self.assertGreater(result["figures"]["spots"], 0)
         self.assertEqual(result["figures"]["nothing strict within 20 (%)"], 100.0)
 
     def test_danger_only_within_reach(self):
@@ -30,8 +31,9 @@ class BaseAnywhere(unittest.TestCase):
         self.assertLess(result["figures"]["danger 2+ within 20 (%)"], 100.0)
 
     def test_no_things(self):
-        w = worldmod.synthetic(["#" * 20 for _ in range(9)])
+        w = worldmod.synthetic(["#" * 40 for _ in range(9)])
         figures = base_anywhere.check(w, self.cat)["figures"]
+        self.assertGreater(figures["spots"], 0)
         self.assertEqual(figures["nothing strict within 20 (%)"], 100.0)
         self.assertEqual(figures["nothing strict within 60 (%)"], 100.0)
         self.assertEqual(figures["nothing at all within 20 (%)"], 100.0)
@@ -40,7 +42,8 @@ class BaseAnywhere(unittest.TestCase):
         w = worldmod.synthetic(["#" * 10 for _ in range(5)])
         figures = base_anywhere.check(w, self.cat)["figures"]
         self.assertEqual(figures["spots"], 0)
-        self.assertEqual(figures["nothing strict within 20 (%)"], 100.0)
+        self.assertEqual(figures["nothing strict within 20 (%)"], "n/a")
+        self.assertEqual(figures["danger 3 within 20 (%)"], "n/a")
 
 
 if __name__ == "__main__":

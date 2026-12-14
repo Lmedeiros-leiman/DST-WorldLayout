@@ -5,6 +5,7 @@ import math
 import numpy as np
 
 from worldeval import render
+from worldeval.world import JUMP_COST
 
 
 TITLE = "Rings"
@@ -70,7 +71,9 @@ def _start_tasks(world, mainland, graph):
                         found.add(other.task)
                 else:
                     todo.extend(other.neighbours)
-            return sorted(found), "START node"
+            if found:
+                return sorted(found), "START node"
+            break   # START joins no mainland task: use the fallbacks below
     if world.spawn is not None:
         node = world.node_at(*world.spawn)
         if node and node.task in mainland:
@@ -195,9 +198,11 @@ def check(world, cat):
     def walk_cell(value):
         return "no path" if math.isinf(value) else round(value)
 
-    sorted_pieces = sorted(pieces, key=lambda p: (-(p["ring"] if p["ring"] is not None else -1), -p["walk"]))[:ROW_LIMIT]
+    # the cap keeps landmarks first; the kept rows are then shown outermost first
+    kept = sorted(pieces, key=lambda p: p["kind"] != "landmark")[:ROW_LIMIT]
+    sorted_pieces = sorted(kept, key=lambda p: (-(p["ring"] if p["ring"] is not None else -1), -p["walk"]))
     rows = [{"piece": p["label"], "task": p["task"],
-             "ring": p["ring"] if p["ring"] is not None else "off mainland",
+             "ring": p["ring"] if p["ring"] is not None else ("no ring" if p["task"] in mainland else "off mainland"),
              "walk": walk_cell(p["walk"]), "walk with wormholes": walk_cell(p["walk_wh"]),
              "outer": "yes" if p in outer else ""} for p in sorted_pieces]
 
@@ -221,6 +226,7 @@ def check(world, cat):
              "Unreached mainland tasks with no ring: %s." % (", ".join(unvisited) or "none"),
              "MoonIsland_ tasks are excluded from the mainland by definition.",
              "Missing catalogue prefabs are not counted as pieces; the shared catalogue's unknown-prefab list is reported by the runner.",
+             "With wormholes, each jump counts as %d tiles (15 sanity; an assumed conversion)." % JUMP_COST,
              "Walking distances use the spawn portal and ordinary land movement; no-path and missing-spawn distances cannot judge boat travel.",
              "Pieces with no task on their node use the nearest named task within %d tiles; no nearby task means off mainland." % TASK_SEARCH_RADIUS,
              "Catalogue labels define piece groups; hound mounds, beefalo, and reeds use the entity nearest spawn by walking distance."]

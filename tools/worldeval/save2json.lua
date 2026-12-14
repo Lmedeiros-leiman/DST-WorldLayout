@@ -3,7 +3,13 @@
 local fh = assert(io.open(arg[1], "rb"))
 local src = fh:read("*a"):gsub("%z", "")
 fh:close()
-local save = assert(loadstring(src))()
+-- A save is code. Refuse precompiled chunks and run it with no globals, so a save from someone else
+-- cannot reach io, os or anything else.
+assert(src:byte(1) ~= 27, "not a text save")
+local chunk = assert(loadstring(src))
+setfenv(chunk, {})
+local save = chunk()
+assert(type(save) == "table" and type(save.map) == "table" and type(save.ents) == "table", "not a world save")
 
 local function str(s)
   return '"' .. s:gsub('[%c"\\]', function(c)

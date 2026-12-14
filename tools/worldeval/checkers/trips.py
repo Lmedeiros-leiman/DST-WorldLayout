@@ -4,6 +4,7 @@ import math
 import numpy as np
 
 from worldeval import render
+from worldeval.world import JUMP_COST
 
 
 TITLE = "Trips from base areas"
@@ -17,8 +18,6 @@ DESTINATIONS = [
     ("Bee Queen", 1), ("Moon Stone", 1), ("Touch Stone", 1),
     ("spawn portal", 1),
 ]
-# Assumed cost of using a wormhole, in tiles; specified by this checker.
-JUMP_COST = 10
 # Candidate sites must be at least this far from catalogued danger 2+ entities.
 SAFE = 15
 # Selected areas must be at least this far apart in straight-line tiles.
@@ -33,15 +32,7 @@ _NEIGHBOURS = ((-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0),
 
 
 def _labelled(cat, world):
-    """Apply the requested labels while accommodating shared catalogue gaps."""
-    found = cat.labelled(world)
-    # The shared catalogue calls this label "twiggy trees".
-    if "trees" not in found:
-        found["trees"] = list(found.get("twiggy trees", []))
-    # moon_rock_2 is the Moon Stone's save prefab but is not in catalog.tsv.
-    if not found.get("Moon Stone") and "moon_rock_2" in world.ents:
-        found["Moon Stone"] = world.ent_tiles("moon_rock_2")
-    return found
+    return cat.labelled(world)
 
 
 def _candidate_mask(world, safe_dist):
@@ -85,16 +76,16 @@ def _areas(cost, candidates):
 
 
 def _route(world, start, distances):
-    """Follow descending distance values, jumping only at wormhole endpoints."""
+    """The walk from start down the distance map to a source tile, as a list of walking legs.
+    Each leg is a list of (tx, ty); a wormhole jump ends one leg and starts the next."""
     h, w = distances.shape
     jumps = {}
-    for a, b in world.wormholes:
-        aa, bb = world.tile(*a), world.tile(*b)
-        jumps.setdefault(aa, []).append(bb)
-        jumps.setdefault(bb, []).append(aa)
+    for a, b in world.wormhole_tiles():
+        jumps.setdefault(a, []).append(b)
+        jumps.setdefault(b, []).append(a)
     at = start
-    path = [world.point(*at)]
-    visited = set()
+    legs = [[at]]
+    visited = {at}
     for _ in range(w * h):
         x, y = at
         value = distances[y, x]
@@ -105,21 +96,20 @@ def _route(world, start, distances):
             nx, ny = x + dx, y + dy
             if 0 <= nx < w and 0 <= ny < h and world.land[ny, nx] and distances[ny, nx] < value:
                 lower.append((distances[ny, nx], nx, ny))
-        if lower:
+        partners = [p for p in jumps.get(at, ()) if distances[p[1], p[0]] < value]
+        if partners and (not lower or min(distances[p[1], p[0]] for p in partners) < min(lower)[0]):
+            at = min(partners, key=lambda p: distances[p[1], p[0]])
+            legs.append([at])
+        elif lower:
             _, nx, ny = min(lower)
             at = (nx, ny)
-            path.append(world.point(*at))
-        elif at in jumps:
-            partners = [p for p in jumps[at] if distances[p[1], p[0]] < value]
-            if not partners:
-                break
-            at = min(partners, key=lambda p: distances[p[1], p[0]])
+            legs[-1].append(at)
         else:
             break
         if at in visited:
             break
         visited.add(at)
-    return path
+    return legs
 
 
 def check(world, cat):
@@ -184,8 +174,9 @@ def check(world, cat):
     figures = {
         "base areas found": len(areas),
         "best area mean trip (tiles)": round(means[0]) if means else "n/a",
-        "fifth area mean trip (tiles)": round(means[-1]) if len(means) >= 2 else "n/a",
-        "spread (last / best)": round(means[-1] / means[0], 1) if len(means) >= 2 and means[0] else "n/a",
+        # only comparable between worlds when the full set of areas was found
+        "fifth area mean trip (tiles)": round(means[-1]) if len(means) == AREAS else "n/a",
+        "spread (last / best)": round(means[-1] / means[0], 1) if len(means) == AREAS and means[0] else "n/a",
         "longest trip from best area": longest,
         "long trips from best area": long_count,
         "missing destinations": ", ".join(dict.fromkeys(missing)) or "none",
@@ -237,13 +228,12 @@ def check(world, cat):
             sx, sy = areas[0]
             if not math.isfinite(dist[sy, sx]):
                 continue
-            points = _route(world, (sx, sy), dist)
-            render.line(route_img, world, points, colours[0], width=2)
-            def endpoint_distance(p):
-                land_at = p if world.land[p[1], p[0]] else world.nearest_land(*p)
-                return float(dist[land_at[1], land_at[0]]) if land_at else math.inf
-            tx, ty = min(labelled[label], key=endpoint_distance)
-            render.dot(route_img, world, *world.point(tx, ty), colours[0], label=label)
+            legs = _route(world, (sx, sy), dist)
+            for leg in legs:
+                if len(leg) > 1:
+                    render.line(route_img, world, [world.point(*t) for t in leg], colours[0], width=2)
+            # label the entity the route actually reaches, which is where its last leg ends
+            render.dot(route_img, world, *world.point(*legs[-1][-1]), colours[0], label=label)
         layers["routes"] = route_img
 
     return {"figures": figures, "columns": columns, "rows": rows,

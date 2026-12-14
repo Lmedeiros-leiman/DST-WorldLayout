@@ -12,9 +12,11 @@ from dataclasses import dataclass, field
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-IMPASSABLE, OCEAN_FIRST, OCEAN_LAST, INVALID = 1, 201, 247, 65535
-WALLS = range(151, 164)   # cave wall tiles
+# Tile id ranges from the game's constants.lua (WORLD_TILES_* and LEGACY_WORLD_TILES_*).
+LAND_RANGES = ((2, 127), (256, 256 + 8192 + 1 + 2048))
 SQRT2 = math.sqrt(2)
+JUMP_COST = 10            # tiles one wormhole jump counts as; it costs 15 sanity, the conversion is assumed
+WORMHOLE_PREFABS = ("wormhole",)   # repeatable two-way links; one-shot and other mods' teleporters are not
 
 
 @dataclass
@@ -45,6 +47,7 @@ class World:
     roads: list               # each a list of (x, z) world points along one road
     seed: int = 0
     mods: list = field(default_factory=list)   # enabled mod folder names
+    warnings: list = field(default_factory=list)   # things load() could not read as the game would
     _cache: dict = field(default_factory=dict, repr=False)
 
     # ---- coordinates -------------------------------------------------------------------------
@@ -73,8 +76,16 @@ class World:
         """[h, w] bool: ground a player can walk on"""
         if "land" not in self._cache:
             t = self.tiles
-            self._cache["land"] = ~((t == IMPASSABLE) | (t == INVALID) | ((t >= OCEAN_FIRST) & (t <= OCEAN_LAST))
-                                    | ((t >= WALLS.start) & (t < WALLS.stop)))
+            land = np.zeros(t.shape, dtype=bool)
+            for lo, hi in LAND_RANGES:
+                land |= (t >= lo) & (t <= hi)
+            # A mod can register tiles outside the game's ranges (Island Adventures' sea is 10500 and up).
+            # Go by the saved name: OCEAN_* is water, anything else named is taken as land.
+            top = max(hi for _, hi in LAND_RANGES) + 1 + 4096 + 1 + 4096   # end of the game's impassable range
+            for name, tid in self.tile_ids.items():
+                if tid > top and tid != 65535 and not name.startswith("OCEAN"):
+                    land |= t == tid
+            self._cache["land"] = land
         return self._cache["land"]
 
     @property
@@ -150,11 +161,24 @@ class World:
         return None
 
     # ---- walking -----------------------------------------------------------------------------
-    def walk(self, sources, wormholes=False, wormhole_cost=0.0, limit=math.inf):
+    def wormhole_tiles(self):
+        """[((tx, ty), (tx, ty))]: each pair's ends on land (an end saved on a water tile moves to the land
+        beside it); pairs with an end nowhere near land are left out"""
+        out = []
+        for a, b in self.wormholes:
+            ends = []
+            for x, z in (a, b):
+                tx, ty = self.tile(x, z)
+                ends.append((tx, ty) if self.land[ty, tx] else self.nearest_land(tx, ty))
+            if ends[0] and ends[1]:
+                out.append((ends[0], ends[1]))
+        return out
+
+    def walk(self, sources, wormholes=False, wormhole_cost=JUMP_COST, limit=math.inf):
         """Walking distance in tiles from the nearest source to every tile.
 
         sources: iterable of (tx, ty). Moves are the 8 neighbours over land (1, or sqrt 2 diagonally).
-        wormholes=True adds every wormhole pair as a jump costing wormhole_cost tiles.
+        wormholes=True adds every wormhole pair as a jump costing wormhole_cost tiles (JUMP_COST by default).
         limit stops the search past that distance (faster). Returns [h, w] float, inf where no path.
         """
         h, w, land = self.height, self.width, self.land
@@ -162,8 +186,7 @@ class World:
         flat = land.ravel()
         jumps = {}
         if wormholes:
-            for a, b in self.wormholes:
-                (ax, ay), (bx, by) = self.tile(*a), self.tile(*b)
+            for (ax, ay), (bx, by) in self.wormhole_tiles():
                 jumps.setdefault(ay * w + ax, []).append(by * w + bx)
                 jumps.setdefault(by * w + bx, []).append(ay * w + ax)
         heap = []
@@ -223,16 +246,32 @@ def from_json(d, name=""):
         cent = tuple(n["cent"]) if n.get("cent") else (n.get("x", 0), n.get("y", 0))
         nodes.append(Node(i + 1, ident, task, room, cent, int(n.get("area") or 0), list(n.get("tags") or []),
                           int(d["story_depths"][i]) if i < len(d["story_depths"]) else -1))
+    warnings, bad_edges = [], 0
     for a, b in d["edges"]:
-        if 1 <= a <= len(nodes) and 1 <= b <= len(nodes) and a != b:
-            nodes[a - 1].neighbours.add(b)
-            nodes[b - 1].neighbours.add(a)
-    ents, by_id = {}, {}
+        if isinstance(a, int) and isinstance(b, int) and 1 <= a <= len(nodes) and 1 <= b <= len(nodes):
+            if a != b:
+                nodes[a - 1].neighbours.add(b)
+                nodes[b - 1].neighbours.add(a)
+        else:
+            bad_edges += 1
+    if bad_edges:
+        warnings.append("%d of %d topology edges name a node that is not in the save; rings may be incomplete."
+                        % (bad_edges, len(d["edges"])))
+    ents, by_id, outside = {}, {}, 0
+    half_w, half_h = w * 2 + 2, h * 2 + 2   # world units from the centre to just past the map edge
     for prefab, rows in d["ents"].items():
-        ents[prefab] = np.array([[r[0], r[1]] for r in rows], dtype=float).reshape(-1, 2)
-        for r in rows:
-            if r[2]:
-                by_id[r[2]] = (r[0], r[1], r[3])
+        inside = [r for r in rows if r[0] is not None and r[1] is not None
+                  and abs(r[0]) <= half_w and abs(r[1]) <= half_h]
+        outside += len(rows) - len(inside)
+        if not inside:
+            continue
+        ents[prefab] = np.array([[r[0], r[1]] for r in inside], dtype=float).reshape(-1, 2)
+        if prefab in WORMHOLE_PREFABS:
+            for r in inside:
+                if r[2]:
+                    by_id[r[2]] = (r[0], r[1], r[3])
+    if outside:
+        warnings.append("%d entities lie outside the map or have no position and were left out." % outside)
     pairs, done = [], set()
     for ident, (x, z, target) in sorted(by_id.items()):
         if target and target in by_id and ident not in done and target not in done:
@@ -241,7 +280,11 @@ def from_json(d, name=""):
     roads = [[tuple(p) for p in r[1:]] for r in d.get("roads", []) if isinstance(r, list)]
     world = World(name, w, h, _grid(d["tiles"], w, h), dict(d["world_tile_map"]),
                   _grid(d["nodeidtilemap"], w, h).astype(np.int32), nodes, ents, pairs, roads,
-                  int(d.get("seed") or 0), list(d.get("mods") or []))
+                  int(d.get("seed") or 0), list(d.get("mods") or []), warnings)
+    top = max(hi for _, hi in LAND_RANGES) + 1 + 4096 + 1 + 4096
+    odd = sorted(n for n, tid in world.tile_ids.items() if tid > top and tid != 65535 and (world.tiles == tid).any())
+    if odd:
+        warnings.append("Tiles from another mod, read as water when named OCEAN_* and as land otherwise: " + ", ".join(odd))
     # The saved map also gives each node the water around it. A node here is its land only, so that
     # "the tiles of a room" never counts sea.
     world.node_of[~world.land] = 0
@@ -254,7 +297,13 @@ def load(path):
     out = subprocess.run(["lua5.1", os.path.join(HERE, "save2json.lua"), path],
                          capture_output=True, text=True, check=True).stdout
     name = os.path.basename(path)
-    return from_json(json.loads(out), name[:-len("_save.lua")] if name.endswith("_save.lua") else name)
+    if name.endswith("_save.lua"):
+        name = name[:-len("_save.lua")]
+    else:
+        # a server's save/session/<id>/<file>: every server names these alike, so keep the folders that differ
+        parts = [p for p in os.path.abspath(path).split(os.sep) if p and p not in ("save", "session")]
+        name = "_".join(parts[-4:])
+    return from_json(json.loads(out), name)
 
 
 def synthetic(rows, ents=None, nodes=None, node_rows=None, wormholes=None):

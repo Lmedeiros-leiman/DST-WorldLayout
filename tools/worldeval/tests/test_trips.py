@@ -38,7 +38,8 @@ class TripsTests(unittest.TestCase):
         result = trips.check(world, self.cat)
         location = result["notes"][0]
         self.assertNotIn("tile (35, 15)", location)
-        self.assertLess(result["figures"]["candidate tiles (%)"], 100)
+        safe = trips.check(roomy(70, 30, {"pigking": [(5, 15)]}), self.cat)
+        self.assertLess(result["figures"]["candidate tiles (%)"], safe["figures"]["candidate tiles (%)"])
 
     def test_selected_areas_are_apart(self):
         world = roomy(180, 80, {"pigking": [(90, 40)]})
