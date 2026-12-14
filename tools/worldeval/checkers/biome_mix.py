@@ -53,6 +53,8 @@ def check(world, cat):
 
     # what each node holds: one pass over the entities, each belonging to the node under it
     held = {}   # node index -> [labels, hazard, has basics]
+    held_main = {}   # the same, from the mainland tiles of the node only
+    mainland = world.mainland
     for prefab, positions in world.ents.items():
         thing = cat.get(prefab)
         if thing is None:
@@ -62,15 +64,16 @@ def check(world, cat):
             index = int(world.node_of[ty, tx])
             if not index:   # on water or outside every node
                 continue
-            entry = held.setdefault(index, [set(), 0, False])
-            if thing.kind in KINDS and thing.interest == 2:
-                entry[0].add(thing.label)
-            entry[1] = max(entry[1], thing.danger)
-            entry[2] = entry[2] or thing.kind == "basic"
+            for store in (held, held_main) if mainland[ty, tx] else (held,):
+                entry = store.setdefault(index, [set(), 0, False])
+                if thing.kind in KINDS and thing.interest == 2:
+                    entry[0].add(thing.label)
+                entry[1] = max(entry[1], thing.danger)
+                entry[2] = entry[2] or thing.kind == "basic"
 
     node_data = {}
     counts = np.bincount(world.node_of.ravel(), minlength=len(world.nodes) + 1)
-    on_main = np.bincount(world.node_of[world.mainland].ravel(), minlength=len(world.nodes) + 1)
+    on_main = np.bincount(world.node_of[mainland].ravel(), minlength=len(world.nodes) + 1)
     for node in world.nodes:
         tiles = int(counts[node.index])
         if tiles < MIN_TILES:
@@ -79,7 +82,6 @@ def check(world, cat):
         node_data[node.index] = {
             "node": node, "tiles": tiles, "labels": labels,
             "usefulness": min(len(labels), CAP), "hazard": hazard, "basics": basics,
-            "mainland": on_main[node.index] * 2 > tiles,
         }
 
     named_tasks = sorted(task_nodes)
@@ -93,7 +95,14 @@ def check(world, cat):
         return "other"
 
     # headline shares are for the mainland; the task table below still lists every task
-    counted = [row for row in node_data.values() if row["mainland"] and row["node"].task]
+    # and a node that is partly on an island counts here by its mainland tiles and what stands on them
+    counted = []
+    for node in world.nodes:
+        tiles = int(on_main[node.index])
+        if tiles < MIN_TILES:
+            continue
+        labels, hazard, basics = held_main.get(node.index, (set(), 0, False))
+        counted.append({"tiles": tiles, "usefulness": min(len(labels), CAP), "hazard": hazard, "basics": basics})
     total_tiles = sum(row["tiles"] for row in counted)
     useful_empty = sum(row["tiles"] for row in counted if row["usefulness"] == 0)
     nothing_empty = sum(row["tiles"] for row in counted if row["usefulness"] == 0 and not row["basics"])
@@ -162,7 +171,7 @@ def check(world, cat):
     notes = [
         "Usefulness counts distinct catalogue labels, not amounts; it is capped at %d." % CAP,
         "Hazard is reported separately and is not subtracted from usefulness.",
-        "The shares, median and low end are for mainland tasks only; Lunar Island and other islands appear in the table but not in those figures.",
+        "The shares, median and low end are for the mainland only, by each node's mainland tiles and what stands on them, with or without a task; Lunar Island and other islands appear in the table but not in those figures.",
         "An entity on a water tile belongs to no node and is not counted here.",
         "Nodes under %d tiles are excluded from usefulness, shares, medians, and task tile totals." % MIN_TILES,
         "Unknown prefabs are not counted as useful or hazardous; %d prefab%s missing from the catalogue." % (

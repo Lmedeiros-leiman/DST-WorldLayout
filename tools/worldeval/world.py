@@ -13,7 +13,8 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # Tile id ranges from the game's constants.lua (WORLD_TILES_* and LEGACY_WORLD_TILES_*).
-LAND_RANGES = ((2, 127), (256, 256 + 8192 + 1 + 2048))
+LAND_RANGES = ((2, 127), (256, 10497))
+NOT_LAND_RANGES = ((1, 1), (128, 200), (201, 247), (10498, 14594), (14595, 18691), (65535, 65535))
 SQRT2 = math.sqrt(2)
 JUMP_COST = 10            # tiles one wormhole jump counts as; it costs 15 sanity, the conversion is assumed
 WORMHOLE_PREFABS = ("wormhole",)   # repeatable two-way links; one-shot and other mods' teleporters are not
@@ -79,14 +80,19 @@ class World:
             land = np.zeros(t.shape, dtype=bool)
             for lo, hi in LAND_RANGES:
                 land |= (t >= lo) & (t <= hi)
-            # A mod can register tiles outside the game's ranges (Island Adventures' sea is 10500 and up).
-            # Go by the saved name: OCEAN_* is water, anything else named is taken as land.
-            top = max(hi for _, hi in LAND_RANGES) + 1 + 4096 + 1 + 4096   # end of the game's impassable range
-            for name, tid in self.tile_ids.items():
-                if tid > top and tid != 65535 and not name.startswith("OCEAN"):
-                    land |= t == tid
+            for tid in self.mod_tiles.values():
+                land |= t == tid
             self._cache["land"] = land
         return self._cache["land"]
+
+    @property
+    def mod_tiles(self):
+        """name -> id of saved tiles outside every range the game defines, taken as land.
+        A mod can register such tiles (Island Adventures' sea is 10500 and up); OCEAN_* names are water
+        and are left out."""
+        known = LAND_RANGES + NOT_LAND_RANGES
+        return {name: tid for name, tid in self.tile_ids.items()
+                if not any(lo <= tid <= hi for lo, hi in known) and not name.startswith("OCEAN")}
 
     @property
     def land_parts(self):
@@ -247,7 +253,8 @@ def from_json(d, name=""):
         nodes.append(Node(i + 1, ident, task, room, cent, int(n.get("area") or 0), list(n.get("tags") or []),
                           int(d["story_depths"][i]) if i < len(d["story_depths"]) else -1))
     warnings, bad_edges = [], 0
-    for a, b in d["edges"]:
+    for edge in d["edges"]:
+        a, b = (list(edge) + [None, None])[:2] if isinstance(edge, list) else (None, None)
         if isinstance(a, int) and isinstance(b, int) and 1 <= a <= len(nodes) and 1 <= b <= len(nodes):
             if a != b:
                 nodes[a - 1].neighbours.add(b)
@@ -258,10 +265,12 @@ def from_json(d, name=""):
         warnings.append("%d of %d topology edges name a node that is not in the save; rings may be incomplete."
                         % (bad_edges, len(d["edges"])))
     ents, by_id, outside = {}, {}, 0
-    half_w, half_h = w * 2 + 2, h * 2 + 2   # world units from the centre to just past the map edge
+    def on_map(r):   # the same rounding as World.tile, without the clamp
+        return (r[0] is not None and r[1] is not None and 0 <= math.floor(r[0] / 4 + w / 2 + 0.5) < w
+                and 0 <= math.floor(r[1] / 4 + h / 2 + 0.5) < h)
+
     for prefab, rows in d["ents"].items():
-        inside = [r for r in rows if r[0] is not None and r[1] is not None
-                  and abs(r[0]) <= half_w and abs(r[1]) <= half_h]
+        inside = [r for r in rows if on_map(r)]
         outside += len(rows) - len(inside)
         if not inside:
             continue
@@ -281,10 +290,13 @@ def from_json(d, name=""):
     world = World(name, w, h, _grid(d["tiles"], w, h), dict(d["world_tile_map"]),
                   _grid(d["nodeidtilemap"], w, h).astype(np.int32), nodes, ents, pairs, roads,
                   int(d.get("seed") or 0), list(d.get("mods") or []), warnings)
-    top = max(hi for _, hi in LAND_RANGES) + 1 + 4096 + 1 + 4096
-    odd = sorted(n for n, tid in world.tile_ids.items() if tid > top and tid != 65535 and (world.tiles == tid).any())
+    names = {tid: name for name, tid in world.tile_ids.items()}
+    known = LAND_RANGES + NOT_LAND_RANGES
+    odd = sorted(names.get(int(tid), "id %d" % tid) for tid in np.unique(world.tiles)
+                 if not any(lo <= tid <= hi for lo, hi in known))
     if odd:
-        warnings.append("Tiles from another mod, read as water when named OCEAN_* and as land otherwise: " + ", ".join(odd))
+        warnings.append("Tiles outside the game's ranges, read as water when named OCEAN_* or unnamed and as land "
+                        "otherwise: " + ", ".join(odd))
     # The saved map also gives each node the water around it. A node here is its land only, so that
     # "the tiles of a room" never counts sea.
     world.node_of[~world.land] = 0

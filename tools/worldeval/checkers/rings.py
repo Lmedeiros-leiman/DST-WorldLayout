@@ -164,8 +164,12 @@ def check(world, cat):
             piece["walk"] = math.inf
             piece["walk_wh"] = math.inf
         else:
-            piece["walk"] = float(distances[piece["ty"], piece["tx"]])
-            piece["walk_wh"] = float(distances_wh[piece["ty"], piece["tx"]])
+            # a piece saved on a water tile (the shore) is measured from the land beside it
+            at = (piece["tx"], piece["ty"])
+            if not world.land[at[1], at[0]]:
+                at = world.nearest_land(*at) or at
+            piece["walk"] = float(distances[at[1], at[0]])
+            piece["walk_wh"] = float(distances_wh[at[1], at[0]])
 
     grouped = {}
     for piece in pieces:
@@ -199,8 +203,9 @@ def check(world, cat):
         return "no path" if math.isinf(value) else round(value)
 
     # the cap keeps landmarks first; the kept rows are then shown outermost first
-    kept = sorted(pieces, key=lambda p: p["kind"] != "landmark")[:ROW_LIMIT]
-    sorted_pieces = sorted(kept, key=lambda p: (-(p["ring"] if p["ring"] is not None else -1), -p["walk"]))
+    outermost_first = lambda p: (-(p["ring"] if p["ring"] is not None else -1), -p["walk"])
+    kept = sorted(pieces, key=lambda p: (p["kind"] != "landmark",) + outermost_first(p))[:ROW_LIMIT]
+    sorted_pieces = sorted(kept, key=outermost_first)
     rows = [{"piece": p["label"], "task": p["task"],
              "ring": p["ring"] if p["ring"] is not None else ("no ring" if p["task"] in mainland else "off mainland"),
              "walk": walk_cell(p["walk"]), "walk with wormholes": walk_cell(p["walk_wh"]),

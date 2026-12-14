@@ -46,6 +46,19 @@ class BiomeMix(unittest.TestCase):
         self.assertEqual(result["figures"]["other tasks"], "ModBiome")
         self.assertTrue(any("not judged against any expectation" in note for note in result["notes"]))
 
+    def test_headline_uses_mainland_tiles_and_taskless_nodes(self):
+        # node 1 is half mainland (nothing on it), half island (Pig King); node 2 has no task
+        world = worldmod.synthetic(
+            ["#" * 50 + ".." + "#" * 25],
+            ents={"pigking": [(60, 0)], "beequeenhive": [(40, 0)]},
+            nodes=[("A:0:Mixed", set()), ("START", set())],
+            node_rows=["1" * 25 + "2" * 25 + ".." + "1" * 25],
+        )
+        result, _ = self.run_check(world)
+        self.assertEqual(result["figures"]["land with nothing useful (%)"], 50.0)
+        self.assertEqual(result["rows"][0]["empty (%)"], 0.0)
+
+
     def test_tile_weighted_empty_share(self):
         world = worldmod.synthetic(
             ["#" * 40], ents={"pigking": [((1 - 40 / 2) * 4, -2)]},

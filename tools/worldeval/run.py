@@ -74,7 +74,7 @@ def index(summaries):
             continue
         nums = {n: summaries[n].get(checker, {}).get(figure) for n in names}
         nums = {n: v for n, v in nums.items() if isinstance(v, (int, float)) and not isinstance(v, bool)}
-        if len(nums) < 2:
+        if not nums:
             continue
         distinct = sorted(set(nums.values()), reverse=not lower)
         for n in names:

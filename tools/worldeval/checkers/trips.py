@@ -96,8 +96,9 @@ def _route(world, start, distances):
             nx, ny = x + dx, y + dy
             if 0 <= nx < w and 0 <= ny < h and world.land[ny, nx] and distances[ny, nx] < value:
                 lower.append((distances[ny, nx], nx, ny))
-        partners = [p for p in jumps.get(at, ()) if distances[p[1], p[0]] < value]
-        if partners and (not lower or min(distances[p[1], p[0]] for p in partners) < min(lower)[0]):
+        # a jump is on the measured route only when it accounts for this tile's distance
+        partners = [p for p in jumps.get(at, ()) if distances[p[1], p[0]] + JUMP_COST <= value + 1e-6]
+        if partners:
             at = min(partners, key=lambda p: distances[p[1], p[0]])
             legs.append([at])
         elif lower:

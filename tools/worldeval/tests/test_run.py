@@ -31,6 +31,11 @@ class Index(unittest.TestCase):
                               "rings": {"deepest ring": 4}, "wormholes": {"wasted pairs": 0}}
         self.assertEqual(self.rows({"a": fig(9.0), "b": fig(5.0)}), ["b", "a"])
 
+    def test_a_figure_only_one_world_has_still_counts(self):
+        a = {"trips": {"best area mean trip (tiles)": "n/a"}, "rings": {"deepest ring": 3}}
+        b = {"trips": {"best area mean trip (tiles)": 42}, "rings": {"deepest ring": 3}}
+        self.assertEqual(self.rows({"a": a, "b": b}), ["b", "a"])
+
     def test_missing_figure_ranks_worst_and_no_data_is_unranked(self):
         good = {"base_anywhere": {"sparse spots (%)": 5.0}, "rings": {"deepest ring": 3}}
         partial = {"base_anywhere": {"sparse spots (%)": 4.0}, "rings": {"deepest ring": "none"}}
@@ -58,14 +63,22 @@ class FromJson(unittest.TestCase):
         w = worldmod.from_json(d)
         self.assertEqual(w.land.tolist(), [[True, True, False, True]])
         self.assertEqual(int(w.node_of[0, 2]), 0)
-        self.assertTrue(any("another mod" in s for s in w.warnings))
+        self.assertTrue(any("outside the game's ranges" in s for s in w.warnings))
 
     def test_impassable_and_fake_ground_are_not_land(self):
         w = worldmod.from_json(save_json([[1, 200, 128, 6, 263]], {}))
         self.assertEqual(w.land.tolist(), [[False, False, False, True, True]])
 
+    def test_tile_in_the_legacy_gap_goes_by_name(self):
+        w = worldmod.from_json(save_json([[6, 250]], {}, {"GRASS": 6, "MOD_GRASS": 250}))
+        self.assertEqual(w.land.tolist(), [[True, True]])
+
+    def test_entity_just_past_the_edge_is_dropped(self):
+        w = worldmod.from_json(save_json([[6] * 18] * 2, {"pigking": [[37, 0, 0, 0], [33, 0, 0, 0]]}))
+        self.assertEqual(len(w.ents["pigking"]), 1)
+
     def test_bad_edges_are_reported(self):
-        w = worldmod.from_json(save_json([[6, 6]], {}, edges=[[1, 9]]))
+        w = worldmod.from_json(save_json([[6, 6]], {}, edges=[[1, 9], [1]]))
         self.assertTrue(any("topology edges" in s for s in w.warnings))
 
 
