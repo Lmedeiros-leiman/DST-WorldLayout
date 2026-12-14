@@ -38,7 +38,7 @@ class World:
     height: int
     tiles: np.ndarray         # [h, w] uint16 tile ids
     tile_ids: dict            # tile name -> id, as saved ("GRASS": 6)
-    node_of: np.ndarray       # [h, w] node index, 0 where the tile has no node
+    node_of: np.ndarray       # [h, w] node index on land tiles, 0 on water and where there is no node
     nodes: list               # Node, nodes[i].index == i + 1
     ents: dict                # prefab -> float array [n, 2] of world (x, z)
     wormholes: list           # [((x, z), (x, z))], each pair once
@@ -239,9 +239,13 @@ def from_json(d, name=""):
             done.update((ident, target))
             pairs.append(((x, z), by_id[target][:2]))
     roads = [[tuple(p) for p in r[1:]] for r in d.get("roads", []) if isinstance(r, list)]
-    return World(name, w, h, _grid(d["tiles"], w, h), dict(d["world_tile_map"]),
-                 _grid(d["nodeidtilemap"], w, h).astype(np.int32), nodes, ents, pairs, roads,
-                 int(d.get("seed") or 0), list(d.get("mods") or []))
+    world = World(name, w, h, _grid(d["tiles"], w, h), dict(d["world_tile_map"]),
+                  _grid(d["nodeidtilemap"], w, h).astype(np.int32), nodes, ents, pairs, roads,
+                  int(d.get("seed") or 0), list(d.get("mods") or []))
+    # The saved map also gives each node the water around it. A node here is its land only, so that
+    # "the tiles of a room" never counts sea.
+    world.node_of[~world.land] = 0
+    return world
 
 
 def load(path):

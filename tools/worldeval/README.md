@@ -46,7 +46,7 @@ def check(world, cat):
 ## Facts about saves that are easy to get wrong
 
 - Arrays are `[ty, tx]`. `world.tile(x, z)` converts an entity position; `world.ent_tiles(prefab)` does it for all of one prefab.
-- `world.node_of[ty, tx]` is a 1-based index into `world.nodes`; 0 means no node (ocean, and some set piece islands).
+- `world.node_of[ty, tx]` is a 1-based index into `world.nodes`; 0 means no node. It is set on land tiles only: the save also gives each node the water around it, and `load` drops that. `Node.area` is the saved figure and still includes the water.
 - A node id is `Task:n:Room`. Some have no task: `START` (the node holding the spawn portal, joined to the first task), `REGION_LINK_n`, `StaticLayoutIsland` (Moon Quay, Pearl), and blockers. Their `task` is `""` and `room` is the whole id.
 - `Node.story_depth` is the order tasks were added, not a ring.
 - Lunar Island's tasks start with `MoonIsland_`. They are land but not part of the mainland tree.

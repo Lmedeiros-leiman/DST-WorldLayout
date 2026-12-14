@@ -203,8 +203,8 @@ def check(world, cat):
         rows.append(row)
 
     notes = [
-        "Area locations: " + ("; ".join("area %d: node %s at tile (%d, %d)" %
-                (i + 1, int(world.node_of[y, x]) or "none", x, y)
+        "Area locations: " + ("; ".join("area %d: %s at tile (%d, %d)" %
+                (i + 1, world.nodes[int(world.node_of[y, x]) - 1].id if world.node_of[y, x] else "no node", x, y)
                 for i, (x, y) in enumerate(areas)) or "none found"),
         "Wormhole jumps are assumed to cost %d tiles." % JUMP_COST,
         "Boats and seasons are not modelled, so Pearl, Lunar Island and other ocean destinations are absent.",
