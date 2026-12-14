@@ -1,0 +1,275 @@
+"""The shared picture of one generated world that every checker reads.
+
+    from worldeval.world import load
+    w = load("~/.cache/dsttest/out/1797013381_P3_1_save.lua")
+
+Coordinates. A tile is (tx, ty); arrays are indexed [ty, tx]. An entity sits at world (x, z),
+4 units per tile; World.tile(x, z) converts. Distances are in tiles unless a name says otherwise.
+"""
+import base64, heapq, json, math, os, subprocess
+from dataclasses import dataclass, field
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+IMPASSABLE, OCEAN_FIRST, OCEAN_LAST, INVALID = 1, 201, 247, 65535
+WALLS = range(151, 164)   # cave wall tiles
+SQRT2 = math.sqrt(2)
+
+
+@dataclass
+class Node:
+    """One topology node: a patch of land the generator made from one room."""
+    index: int          # 1-based, the value in World.node_of
+    id: str             # "Task:n:Room" as saved
+    task: str           # "" for nodes without one
+    room: str
+    cent: tuple         # (x, z) world units
+    area: int
+    tags: list
+    story_depth: int    # the order the task was added in, not a ring
+    neighbours: set = field(default_factory=set)   # node indexes joined by a topology edge
+
+
+@dataclass
+class World:
+    name: str
+    width: int
+    height: int
+    tiles: np.ndarray         # [h, w] uint16 tile ids
+    tile_ids: dict            # tile name -> id, as saved ("GRASS": 6)
+    node_of: np.ndarray       # [h, w] node index, 0 where the tile has no node
+    nodes: list               # Node, nodes[i].index == i + 1
+    ents: dict                # prefab -> float array [n, 2] of world (x, z)
+    wormholes: list           # [((x, z), (x, z))], each pair once
+    roads: list               # each a list of (x, z) world points along one road
+    seed: int = 0
+    mods: list = field(default_factory=list)   # enabled mod folder names
+    _cache: dict = field(default_factory=dict, repr=False)
+
+    # ---- coordinates -------------------------------------------------------------------------
+    def tile(self, x, z):
+        """world (x, z) -> (tx, ty), clamped to the map"""
+        tx = int(math.floor(x / 4 + self.width / 2 + 0.5))
+        ty = int(math.floor(z / 4 + self.height / 2 + 0.5))
+        return min(max(tx, 0), self.width - 1), min(max(ty, 0), self.height - 1)
+
+    def point(self, tx, ty):
+        """tile centre -> world (x, z)"""
+        return (tx - self.width / 2) * 4, (ty - self.height / 2) * 4
+
+    def ent_tiles(self, prefab):
+        """[(tx, ty)] of every entity of that prefab"""
+        return [self.tile(x, z) for x, z in self.ents.get(prefab, ())]
+
+    def tile_name(self, tile_id):
+        if "names" not in self._cache:
+            self._cache["names"] = {v: k for k, v in self.tile_ids.items()}
+        return self._cache["names"].get(int(tile_id), "?")
+
+    # ---- land --------------------------------------------------------------------------------
+    @property
+    def land(self):
+        """[h, w] bool: ground a player can walk on"""
+        if "land" not in self._cache:
+            t = self.tiles
+            self._cache["land"] = ~((t == IMPASSABLE) | (t == INVALID) | ((t >= OCEAN_FIRST) & (t <= OCEAN_LAST))
+                                    | ((t >= WALLS.start) & (t < WALLS.stop)))
+        return self._cache["land"]
+
+    @property
+    def land_parts(self):
+        """([h, w] int labels, sizes): 8-connected land masses, label 0 is water, 1 the largest"""
+        if "parts" not in self._cache:
+            land, h, w = self.land, self.height, self.width
+            lab = np.zeros((h, w), dtype=np.int32)
+            sizes = []
+            for sy, sx in zip(*np.nonzero(land)):
+                if lab[sy, sx]:
+                    continue
+                n = len(sizes) + 1
+                lab[sy, sx] = n
+                stack, count = [(sy, sx)], 0
+                while stack:
+                    y, x = stack.pop()
+                    count += 1
+                    for ny in (y - 1, y, y + 1):
+                        for nx in (x - 1, x, x + 1):
+                            if 0 <= ny < h and 0 <= nx < w and land[ny, nx] and not lab[ny, nx]:
+                                lab[ny, nx] = n
+                                stack.append((ny, nx))
+                sizes.append(count)
+            order = sorted(range(len(sizes)), key=lambda i: -sizes[i])
+            remap = np.zeros(len(sizes) + 1, dtype=np.int32)
+            for new, old in enumerate(order):
+                remap[old + 1] = new + 1
+            self._cache["parts"] = (remap[lab], [0] + [sizes[i] for i in order])
+        return self._cache["parts"]
+
+    @property
+    def mainland(self):
+        """[h, w] bool: the largest land mass"""
+        return self.land_parts[0] == 1
+
+    # ---- topology ----------------------------------------------------------------------------
+    def node_at(self, x, z):
+        """the Node under world (x, z), or None"""
+        tx, ty = self.tile(x, z)
+        i = int(self.node_of[ty, tx])
+        return self.nodes[i - 1] if i else None
+
+    @property
+    def tasks(self):
+        """task name -> [Node]"""
+        if "tasks" not in self._cache:
+            out = {}
+            for n in self.nodes:
+                out.setdefault(n.task, []).append(n)
+            self._cache["tasks"] = out
+        return self._cache["tasks"]
+
+    @property
+    def task_links(self):
+        """task name -> set of task names it shares a topology edge with"""
+        if "links" not in self._cache:
+            out = {t: set() for t in self.tasks}
+            for n in self.nodes:
+                for j in n.neighbours:
+                    other = self.nodes[j - 1].task
+                    if other != n.task:
+                        out[n.task].add(other)
+            self._cache["links"] = out
+        return self._cache["links"]
+
+    @property
+    def spawn(self):
+        """world (x, z) of the spawn portal, or None"""
+        for prefab in ("multiplayer_portal", "spawnpoint_master"):
+            if len(self.ents.get(prefab, ())):
+                return tuple(self.ents[prefab][0])
+        return None
+
+    # ---- walking -----------------------------------------------------------------------------
+    def walk(self, sources, wormholes=False, wormhole_cost=0.0, limit=math.inf):
+        """Walking distance in tiles from the nearest source to every tile.
+
+        sources: iterable of (tx, ty). Moves are the 8 neighbours over land (1, or sqrt 2 diagonally).
+        wormholes=True adds every wormhole pair as a jump costing wormhole_cost tiles.
+        limit stops the search past that distance (faster). Returns [h, w] float, inf where no path.
+        """
+        h, w, land = self.height, self.width, self.land
+        dist = np.full(h * w, math.inf)
+        flat = land.ravel()
+        jumps = {}
+        if wormholes:
+            for a, b in self.wormholes:
+                (ax, ay), (bx, by) = self.tile(*a), self.tile(*b)
+                jumps.setdefault(ay * w + ax, []).append(by * w + bx)
+                jumps.setdefault(by * w + bx, []).append(ay * w + ax)
+        heap = []
+        for tx, ty in sources:
+            if 0 <= tx < w and 0 <= ty < h:
+                i = ty * w + tx
+                if dist[i] > 0:
+                    dist[i] = 0.0
+                    heap.append((0.0, i))
+        heapq.heapify(heap)
+        steps = ((-1, -1, SQRT2), (0, -1, 1.0), (1, -1, SQRT2), (-1, 0, 1.0), (1, 0, 1.0),
+                 (-1, 1, SQRT2), (0, 1, 1.0), (1, 1, SQRT2))
+        while heap:
+            d, i = heapq.heappop(heap)
+            if d > dist[i] or d > limit:
+                continue
+            y, x = divmod(i, w)
+            for dx, dy, c in steps:
+                nx, ny = x + dx, y + dy
+                if 0 <= nx < w and 0 <= ny < h:
+                    j = ny * w + nx
+                    if flat[j] and d + c < dist[j]:
+                        dist[j] = d + c
+                        heapq.heappush(heap, (d + c, j))
+            for j in jumps.get(i, ()):
+                if d + wormhole_cost < dist[j]:
+                    dist[j] = d + wormhole_cost
+                    heapq.heappush(heap, (d + wormhole_cost, j))
+        if limit < math.inf:
+            dist[dist > limit] = math.inf
+        return dist.reshape(h, w)
+
+    def nearest_land(self, tx, ty, reach=6):
+        """the land tile closest to (tx, ty) within reach tiles, or None (for things placed on water's edge)"""
+        best, at = None, None
+        for y in range(max(0, ty - reach), min(self.height, ty + reach + 1)):
+            for x in range(max(0, tx - reach), min(self.width, tx + reach + 1)):
+                if self.land[y, x]:
+                    d = (x - tx) ** 2 + (y - ty) ** 2
+                    if best is None or d < best:
+                        best, at = d, (x, y)
+        return at
+
+
+def _grid(b64, w, h):
+    raw = base64.b64decode(b64)
+    return np.frombuffer(raw[len(raw) - w * h * 2:], dtype="<u2").reshape(h, w).copy()
+
+
+def from_json(d, name=""):
+    w, h = d["width"], d["height"]
+    nodes = []
+    for i, n in enumerate(d["nodes"]):
+        ident = d["ids"][i]
+        parts = ident.split(":")
+        task, room = (parts[0], parts[-1]) if len(parts) > 2 else ("", ident)
+        cent = tuple(n["cent"]) if n.get("cent") else (n.get("x", 0), n.get("y", 0))
+        nodes.append(Node(i + 1, ident, task, room, cent, int(n.get("area") or 0), list(n.get("tags") or []),
+                          int(d["story_depths"][i]) if i < len(d["story_depths"]) else -1))
+    for a, b in d["edges"]:
+        if 1 <= a <= len(nodes) and 1 <= b <= len(nodes) and a != b:
+            nodes[a - 1].neighbours.add(b)
+            nodes[b - 1].neighbours.add(a)
+    ents, by_id = {}, {}
+    for prefab, rows in d["ents"].items():
+        ents[prefab] = np.array([[r[0], r[1]] for r in rows], dtype=float).reshape(-1, 2)
+        for r in rows:
+            if r[2]:
+                by_id[r[2]] = (r[0], r[1], r[3])
+    pairs, done = [], set()
+    for ident, (x, z, target) in sorted(by_id.items()):
+        if target and target in by_id and ident not in done and target not in done:
+            done.update((ident, target))
+            pairs.append(((x, z), by_id[target][:2]))
+    roads = [[tuple(p) for p in r[1:]] for r in d.get("roads", []) if isinstance(r, list)]
+    return World(name, w, h, _grid(d["tiles"], w, h), dict(d["world_tile_map"]),
+                 _grid(d["nodeidtilemap"], w, h).astype(np.int32), nodes, ents, pairs, roads,
+                 int(d.get("seed") or 0), list(d.get("mods") or []))
+
+
+def load(path):
+    """Read a save file (<tag>_save.lua from test/gen.sh, or a server's save/session/<id>/<file>)."""
+    path = os.path.expanduser(path)
+    out = subprocess.run(["lua5.1", os.path.join(HERE, "save2json.lua"), path],
+                         capture_output=True, text=True, check=True).stdout
+    name = os.path.basename(path)
+    return from_json(json.loads(out), name[:-len("_save.lua")] if name.endswith("_save.lua") else name)
+
+
+def synthetic(rows, ents=None, nodes=None, node_rows=None, wormholes=None):
+    """A small world for tests. rows: strings, '#' land (GRASS), '.' ocean, other letters are land with
+    that letter kept in World.letters. ents: prefab -> [(tx, ty)]. nodes: [(id, neighbours)] with ids like
+    "Task:0:Room"; node_rows: strings of digits 1-9 (node index) or '.' per tile. wormholes: [((tx, ty), (tx, ty))]."""
+    h, w = len(rows), len(rows[0])
+    tiles = np.array([[201 if c == "." else 6 for c in r] for r in rows], dtype=np.uint16)
+    node_of = np.zeros((h, w), dtype=np.int32)
+    if node_rows:
+        node_of = np.array([[0 if c == "." else int(c) for c in r] for r in node_rows], dtype=np.int32)
+    ns = []
+    for i, (ident, nb) in enumerate(nodes or []):
+        parts = ident.split(":")
+        task, room = (parts[0], parts[-1]) if len(parts) > 2 else ("", ident)
+        ns.append(Node(i + 1, ident, task, room, (0, 0), int((node_of == i + 1).sum()), [], i, set(nb)))
+    world = World("synthetic", w, h, tiles, {"GRASS": 6, "OCEAN_COASTAL": 201, "IMPASSABLE": 1}, node_of, ns, {}, [], [])
+    world.ents = {p: np.array([world.point(tx, ty) for tx, ty in pts], dtype=float).reshape(-1, 2)
+                  for p, pts in (ents or {}).items()}
+    world.wormholes = [(world.point(*a), world.point(*b)) for a, b in (wormholes or [])]
+    world.letters = rows
+    return world

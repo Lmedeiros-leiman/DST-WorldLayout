@@ -1,0 +1,322 @@
+# What each kind of object means to the checkers. Edit freely.
+# kind: basic (starter resources), renewable (comes back, can't be moved to base), creature (stays, to farm
+#   or fight), landmark (one of a kind or a set piece), travel, ocean (reached by boat), ignore (decoration,
+#   loose items, markers).
+# interest: 0 none, 1 counts under the loose "something going" rule only, 2 counts under the strict rule too.
+# danger: 0 to 3, how much it threatens a base built next to it.
+# A prefab that is not listed here is reported as unknown; the ignore rows are the ones looked at on 2026-12-14.
+# prefab	label	kind	interest	danger	note
+grass	grass	basic	1	0	
+sapling	saplings	basic	1	0	
+sapling_moon	saplings	basic	1	0	
+twiggytree	twiggy trees	basic	1	0	
+twiggy_tall	twiggy trees	basic	1	0	
+berrybush	berry bushes	basic	1	0	
+berrybush2	berry bushes	basic	1	0	
+berrybush_juicy	berry bushes	basic	1	0	
+evergreen	trees	basic	1	0	
+evergreen_sparse	trees	basic	1	0	
+evergreen_tall	trees	basic	1	0	
+deciduoustree	trees	basic	1	0	
+marsh_tree	trees	basic	1	0	
+moon_tree	trees	basic	1	0	
+moon_tree_normal	trees	basic	1	0	
+moon_tree_short	trees	basic	1	0	
+moon_tree_tall	trees	basic	1	0	
+palmconetree_normal	trees	basic	1	0	
+palmconetree_short	trees	basic	1	0	
+palmconetree_tall	trees	basic	1	0	
+rock1	boulders	basic	1	0	
+rock2	boulders	basic	1	0	
+rock_flintless	boulders	basic	1	0	
+rock_moon	boulders	basic	1	0	
+flint	flint	basic	1	0	
+flower	flowers	basic	1	0	
+flower_rose	flowers	basic	1	0	
+marsh_bush	spiky bushes	basic	1	0	
+fireflies	fireflies	basic	1	0	
+reeds	reeds	renewable	2	0	
+cactus	cactus	renewable	2	0	
+oasis_cactus	cactus	renewable	2	0	
+rabbithole	rabbit holes	renewable	2	0	
+pond	ponds	renewable	2	0	
+pond_mos	ponds	renewable	2	0	
+carrot_planted	carrots	renewable	2	0	
+red_mushroom	mushrooms	renewable	2	0	
+green_mushroom	mushrooms	renewable	2	0	
+blue_mushroom	mushrooms	renewable	2	0	
+rock_ice	ice	renewable	2	0	
+molehill	moles	renewable	2	0	
+tumbleweedspawner	tumbleweeds	renewable	2	0	
+bananabush	bananas	renewable	2	0	
+rock_avocado_bush	stone fruit	renewable	2	0	
+hotspring	hot springs	renewable	2	0	
+moonglass_rock	moon glass	renewable	2	0	
+moon_fissure	moon fissures	renewable	2	0	
+marbletree	marble trees	renewable	2	0	
+livingtree	living trees	renewable	2	0	
+flower_evil	evil flowers	renewable	2	0	
+meteorspawner	meteor field	renewable	2	1	
+beefalo	beefalo	creature	2	0	
+lightninggoat	Volt Goats	creature	2	0	
+catcoonden	catcoons	creature	2	0	
+pighouse	pig houses	creature	2	0	
+buzzardspawner	buzzards	creature	2	0	
+grassgekko	grass gekkos	creature	2	0	
+fruitdragon	saladmanders	creature	2	0	
+carrat_planted	carrats	creature	2	0	
+deerspawningground	deer	creature	2	0	
+beehive	beehives	creature	2	1	
+tallbirdnest	tallbirds	creature	2	1	
+wasphive	killer bees	creature	2	2	
+spiderden	spider dens	creature	2	2	
+moonspiderden	spider dens	creature	2	2	
+mermhouse	merms	creature	2	2	
+tentacle	tentacles	creature	2	2	
+knight	clockworks	creature	2	2	
+bishop	clockworks	creature	2	2	
+rook	clockworks	creature	2	2	
+moose_nesting_ground	Moose/Goose nest	creature	2	2	
+houndmound	hound mounds	creature	2	3	
+walrus_camp	MacTusk camp	creature	2	3	
+pigking	Pig King	landmark	2	0	
+oasislake	Oasis	landmark	2	0	
+antlion_spawner	Antlion	landmark	2	0	
+moonbase	Moon Stone	landmark	2	0	
+critterlab	Rock Den	landmark	2	0	
+statueglommer	Glommer's Statue	landmark	2	0	
+resurrectionstone	Touch Stone	landmark	2	0	
+mandrake_planted	mandrakes	landmark	2	0	
+multiplayer_portal	spawn portal	landmark	2	0	
+sculpture_rook	marble sculptures	landmark	2	0	
+sculpture_knight	marble sculptures	landmark	2	0	
+sculpture_bishop	marble sculptures	landmark	2	0	
+terrariumchest	Terrarium	landmark	2	0	
+charlie_stage_post	stage	landmark	2	0	
+balatro_machine	Jimbo	landmark	2	0	
+junk_pile_big	Junk Yard	landmark	2	0	
+moon_altar_rock_glass	moon altar pieces	landmark	2	0	
+moon_altar_rock_idol	moon altar pieces	landmark	2	0	
+moon_altar_rock_seed	moon altar pieces	landmark	2	0	
+statueharp_hedgespawner	hedge maze statue	landmark	2	0	
+gravestone	graves	landmark	2	0	
+mound	graves	landmark	2	0	
+storage_robot	W.O.B.O.T.	landmark	2	0	
+beequeenhive	Bee Queen	landmark	2	1	
+dragonfly_spawner	Dragonfly	landmark	2	2	
+wormhole	wormholes	travel	2	0	
+cave_entrance	cave entrances	travel	2	0	
+hermithouse_construction1	Pearl	ocean	2	0	
+monkeyqueen	Moon Quay	ocean	2	0	
+crabking_spawner	Crab King	ocean	2	0	
+oceanwhirlbigportal	Giant Whirlpool	ocean	2	0	
+watertree_pillar	Waterlogged forest	ocean	2	0	
+saltstack	salt	ocean	2	0	
+sunkenchest	sunken chests	ocean	2	0	
+waterplant	barnacles	ocean	2	0	
+bullkelp_plant	kelp	ocean	2	0	
+wobster_den	wobsters	ocean	2	0	
+moonglass_wobster_den	wobsters	ocean	2	0	
+oceanfish_shoalspawner	fish shoals	ocean	2	0	
+boat	wrecks	ocean	2	0	
+giant_tree	giant trees	basic	1	0	Uncompromising Mode, guessed from the name
+hooded_fern	ferns	basic	1	0	Uncompromising Mode, guessed from the name
+marsh_grass	marsh grass	basic	1	0	Uncompromising Mode, guessed from the name
+riceplantspawner	rice	renewable	2	0	Uncompromising Mode, guessed from the name
+riceplantspawnerlarge	rice	renewable	2	0	Uncompromising Mode, guessed from the name
+blueberryplantbuncher	blueberries	renewable	2	0	Uncompromising Mode, guessed from the name
+pitcherplant	pitcher plants	renewable	2	0	Uncompromising Mode, guessed from the name
+um_scorpionhole	scorpions	creature	2	2	Uncompromising Mode, guessed from the name
+hoodedtrapdoor	trapdoor spiders	creature	2	2	Uncompromising Mode, guessed from the name
+trapdoorspawner	trapdoor spiders	creature	2	2	Uncompromising Mode, guessed from the name
+snapdragon	snapdragons	creature	2	2	Uncompromising Mode, guessed from the name
+giant_tree_infested	infested giant trees	creature	2	2	Uncompromising Mode, guessed from the name
+widowwebspawner	Hooded Widow	landmark	2	3	Uncompromising Mode, guessed from the name
+veteranshrine	Veteran Shrine	landmark	2	0	Uncompromising Mode, guessed from the name
+wixie_clock	Wixie's puzzle	landmark	2	0	Uncompromising Mode, guessed from the name
+wixie_piano	Wixie's puzzle	landmark	2	0	Uncompromising Mode, guessed from the name
+wixie_wardrobe	Wixie's puzzle	landmark	2	0	Uncompromising Mode, guessed from the name
+armorgrass	armorgrass	ignore	0	0	
+armorwood	armorwood	ignore	0	0	
+axe	axe	ignore	0	0	
+backpack	backpack	ignore	0	0	
+backupcatcoonden	backupcatcoonden	ignore	0	0	
+bandage	bandage	ignore	0	0	
+bathbomb	bathbomb	ignore	0	0	
+bedroll_straw	bedroll_straw	ignore	0	0	
+beebox_hermit	beebox_hermit	ignore	0	0	
+beefalohat	beefalohat	ignore	0	0	
+beefalowool	beefalowool	ignore	0	0	
+birdtrap	birdtrap	ignore	0	0	
+blowdart_fire	blowdart_fire	ignore	0	0	
+blowdart_pipe	blowdart_pipe	ignore	0	0	
+blowdart_sleep	blowdart_sleep	ignore	0	0	
+blueprint	blueprint	ignore	0	0	
+boards	boards	ignore	0	0	
+boat_cannon	boat_cannon	ignore	0	0	
+boat_otterden	boat_otterden	ignore	0	0	
+boat_pirate	boat_pirate	ignore	0	0	
+boatfragment03	boatfragment03	ignore	0	0	
+boatfragment04	boatfragment04	ignore	0	0	
+boatfragment05	boatfragment05	ignore	0	0	
+boomerang	boomerang	ignore	0	0	
+bullkelp_beachedroot	bullkelp_beachedroot	ignore	0	0	
+burnt_marsh_bush	burnt_marsh_bush	ignore	0	0	
+burntground_faded	burntground_faded	ignore	0	0	
+bushhat	bushhat	ignore	0	0	
+charles_t_horse	charles_t_horse	ignore	0	0	
+chester_eyebone	chester_eyebone	ignore	0	0	
+chum	chum	ignore	0	0	
+cookbook	cookbook	ignore	0	0	
+cookiecutter_spawner	cookiecutter_spawner	ignore	0	0	
+cookingrecipecard	cookingrecipecard	ignore	0	0	
+cookpot	cookpot	ignore	0	0	
+cutgrass	cutgrass	ignore	0	0	
+cutstone	cutstone	ignore	0	0	
+dead_sea_bones	dead_sea_bones	ignore	0	0	
+deciduoustree_stump	deciduoustree_stump	ignore	0	0	
+dock_tile_registrator	dock_tile_registrator	ignore	0	0	
+dock_woodposts	dock_woodposts	ignore	0	0	
+driftwood_log	driftwood_log	ignore	0	0	
+driftwood_small1	driftwood_small1	ignore	0	0	
+driftwood_small2	driftwood_small2	ignore	0	0	
+driftwood_tall	driftwood_tall	ignore	0	0	
+evergreen_stump	evergreen_stump	ignore	0	0	
+extracanopyspawner	extracanopyspawner	ignore	0	0	
+farm_plow_item	farm_plow_item	ignore	0	0	
+firecrackers	firecrackers	ignore	0	0	
+fishingrod	fishingrod	ignore	0	0	
+gargoyle_houndatk	gargoyle_houndatk	ignore	0	0	
+gargoyle_hounddeath	gargoyle_hounddeath	ignore	0	0	
+gargoyle_werepighowl	gargoyle_werepighowl	ignore	0	0	
+gears	gears	ignore	0	0	
+ghost_walrus	ghost_walrus	ignore	0	0	
+gift	gift	ignore	0	0	
+goldnugget	goldnugget	ignore	0	0	
+goose_feather	goose_feather	ignore	0	0	
+guano	guano	ignore	0	0	
+gunpowder	gunpowder	ignore	0	0	
+hermitcrab_lure_marker	hermitcrab_lure_marker	ignore	0	0	
+hermitcrab_marker	hermitcrab_marker	ignore	0	0	
+hermitcrab_marker_fishing	hermitcrab_marker_fishing	ignore	0	0	
+hooded_mushtree_medium	hooded_mushtree_medium	ignore	0	0	
+hooded_mushtree_small	hooded_mushtree_small	ignore	0	0	
+hooded_mushtree_tall	hooded_mushtree_tall	ignore	0	0	
+houndbone	houndbone	ignore	0	0	
+houndstooth	houndstooth	ignore	0	0	
+icehound	icehound	ignore	0	0	
+icestaff	icestaff	ignore	0	0	
+insanityrock	insanityrock	ignore	0	0	
+junk_pile	junk_pile	ignore	0	0	
+lava_pond	lava_pond	ignore	0	0	
+lightcrab	lightcrab	ignore	0	0	
+lightrays_canopy	lightrays_canopy	ignore	0	0	
+log	log	ignore	0	0	
+marble	marble	ignore	0	0	
+marblepillar	marblepillar	ignore	0	0	
+marshmist	marshmist	ignore	0	0	
+mast_broken	mast_broken	ignore	0	0	
+meatrack_hermit	meatrack_hermit	ignore	0	0	
+merm	merm	ignore	0	0	
+mermhead	mermhead	ignore	0	0	
+messagebottle	messagebottle	ignore	0	0	
+minerhat	minerhat	ignore	0	0	
+monkeyhut	monkeyhut	ignore	0	0	
+monkeyisland_center	monkeyisland_center	ignore	0	0	
+monkeyisland_direction	monkeyisland_direction	ignore	0	0	
+monkeyisland_dockgen_safeareacenter	monkeyisland_dockgen_safeareacenter	ignore	0	0	
+monkeyisland_portal	monkeyisland_portal	ignore	0	0	
+monkeyisland_portal_debris	monkeyisland_portal_debris	ignore	0	0	
+monkeypillar	monkeypillar	ignore	0	0	
+monkeytail	monkeytail	ignore	0	0	
+moon_altar_astral_marker_1	moon_altar_astral_marker_1	ignore	0	0	
+moon_altar_astral_marker_2	moon_altar_astral_marker_2	ignore	0	0	
+moon_fissure_plugged	moon_fissure_plugged	ignore	0	0	
+moon_tree_blossom_worldgen	moon_tree_blossom_worldgen	ignore	0	0	
+moonglass	moonglass	ignore	0	0	
+moonglassaxe	moonglassaxe	ignore	0	0	
+moonrock_pieces	moonrock_pieces	ignore	0	0	
+moonrocknugget	moonrocknugget	ignore	0	0	
+oar	oar	ignore	0	0	
+oar_driftwood	oar_driftwood	ignore	0	0	
+oceanfishableflotsam_water	oceanfishableflotsam_water	ignore	0	0	
+oceanfishingbobber_ball	oceanfishingbobber_ball	ignore	0	0	
+oceanfishingbobber_crow	oceanfishingbobber_crow	ignore	0	0	
+oceanfishingbobber_oval	oceanfishingbobber_oval	ignore	0	0	
+oceanfishingbobber_robin	oceanfishingbobber_robin	ignore	0	0	
+oceanfishinglure_hermit_heavy	oceanfishinglure_hermit_heavy	ignore	0	0	
+oceanfishinglure_hermit_snow	oceanfishinglure_hermit_snow	ignore	0	0	
+oceanfishinglure_spinner_blue	oceanfishinglure_spinner_blue	ignore	0	0	
+oceanfishinglure_spinner_green	oceanfishinglure_spinner_green	ignore	0	0	
+oceanfishinglure_spinner_red	oceanfishinglure_spinner_red	ignore	0	0	
+oceanfishinglure_spoon_blue	oceanfishinglure_spoon_blue	ignore	0	0	
+oceanfishinglure_spoon_green	oceanfishinglure_spoon_green	ignore	0	0	
+oceanfishinglure_spoon_red	oceanfishinglure_spoon_red	ignore	0	0	
+oceanfishingrod	oceanfishingrod	ignore	0	0	
+oceantree	oceantree	ignore	0	0	
+oceanvine	oceanvine	ignore	0	0	
+oceanvine_cocoon	oceanvine_cocoon	ignore	0	0	
+oceanvine_deco	oceanvine_deco	ignore	0	0	
+panflute	panflute	ignore	0	0	
+pickaxe	pickaxe	ignore	0	0	
+pighead	pighead	ignore	0	0	
+pigman	pigman	ignore	0	0	
+pigtorch	pigtorch	ignore	0	0	
+pirate_flag_pole	pirate_flag_pole	ignore	0	0	
+plantregistryhat	plantregistryhat	ignore	0	0	
+playing_card	playing_card	ignore	0	0	
+poop	poop	ignore	0	0	
+pumpkin_lantern	pumpkin_lantern	ignore	0	0	
+rabbitkinghorn_container	rabbitkinghorn_container	ignore	0	0	
+rocks	rocks	ignore	0	0	
+rope	rope	ignore	0	0	
+sanityrock	sanityrock	ignore	0	0	
+scorched_skeleton	scorched_skeleton	ignore	0	0	
+scorchedground	scorchedground	ignore	0	0	
+seastack	seastack	ignore	0	0	
+seastack_spawner_rough	seastack_spawner_rough	ignore	0	0	
+seastack_spawner_swell	seastack_spawner_swell	ignore	0	0	
+shadow_container	shadow_container	ignore	0	0	
+shell_cluster	shell_cluster	ignore	0	0	
+shovel	shovel	ignore	0	0	
+singingshell_octave3	singingshell_octave3	ignore	0	0	
+singingshell_octave4	singingshell_octave4	ignore	0	0	
+singingshell_octave5	singingshell_octave5	ignore	0	0	
+siren_teaser_picker	siren_teaser_picker	ignore	0	0	
+skeleton	skeleton	ignore	0	0	
+spawnpoint_master	spawnpoint_master	ignore	0	0	
+spawnpoint_multiplayer	spawnpoint_multiplayer	ignore	0	0	
+spear	spear	ignore	0	0	
+spider_warrior	spider_warrior	ignore	0	0	
+spoiled_fish	spoiled_fish	ignore	0	0	
+spoiled_fish_small	spoiled_fish_small	ignore	0	0	
+spoiled_food	spoiled_food	ignore	0	0	
+stagehand	stagehand	ignore	0	0	
+statue_marble	statue_marble	ignore	0	0	
+statue_marble_muse	statue_marble_muse	ignore	0	0	
+statue_marble_pawn	statue_marble_pawn	ignore	0	0	
+statueharp	statueharp	ignore	0	0	
+statuemaxwell	statuemaxwell	ignore	0	0	
+strawhat	strawhat	ignore	0	0	
+tacklecontainer	tacklecontainer	ignore	0	0	
+tallbirdegg	tallbirdegg	ignore	0	0	
+trap	trap	ignore	0	0	
+trap_starfish	trap_starfish	ignore	0	0	
+treasurechest	treasurechest	ignore	0	0	
+trinket_26	trinket_26	ignore	0	0	
+trinket_8	trinket_8	ignore	0	0	
+trunkvest_summer	trunkvest_summer	ignore	0	0	
+trunkvest_winter	trunkvest_winter	ignore	0	0	
+twigs	twigs	ignore	0	0	
+um_areahandler	um_areahandler	ignore	0	0	
+um_bear_trap_old	um_bear_trap_old	ignore	0	0	
+um_scorpionhole_organizer	um_scorpionhole_organizer	ignore	0	0	
+ums_biometable	ums_biometable	ignore	0	0	
+wagstaff_machinery_marker	wagstaff_machinery_marker	ignore	0	0	
+wall_hay	wall_hay	ignore	0	0	
+wall_stone	wall_stone	ignore	0	0	
+wall_wood	wall_wood	ignore	0	0	
+waterplant_spawner_rough	waterplant_spawner_rough	ignore	0	0	
+watertree_root	watertree_root	ignore	0	0	
+winterhat	winterhat	ignore	0	0	
+wobster_den_spawner_shore	wobster_den_spawner_shore	ignore	0	0	
