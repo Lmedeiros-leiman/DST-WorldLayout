@@ -135,6 +135,20 @@ def _pieces(world, cat):
     return entities
 
 
+def _shore(world, spawn, tile, reach=6):
+    """The land tile for a portal saved on water: the closest to its real position, the mainland first."""
+    tx, ty = tile
+    best = None
+    for y in range(max(0, ty - reach), min(world.height, ty + reach + 1)):
+        for x in range(max(0, tx - reach), min(world.width, tx + reach + 1)):
+            if world.land[y, x]:
+                px, pz = world.point(x, y)
+                key = (not world.mainland[y, x], (px - spawn[0]) ** 2 + (pz - spawn[1]) ** 2)
+                if best is None or key < best[0]:
+                    best = (key, (x, y))
+    return best[1] if best else tile
+
+
 def check(world, cat):
     graph = _task_graph(world)
     mainland = {task for task in graph if _task_is_mainland(world, task)}
@@ -152,7 +166,7 @@ def check(world, cat):
     if spawn is not None:
         source = world.tile(*spawn)
         if not world.land[source[1], source[0]]:   # a portal saved on the shore
-            source = world.nearest_land(*source) or source
+            source = _shore(world, spawn, source)
         source = [source]
         distances = world.walk(source)
         distances_wh = world.walk(source, wormholes=True)

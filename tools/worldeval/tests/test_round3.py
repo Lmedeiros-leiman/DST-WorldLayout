@@ -21,6 +21,12 @@ class Round3(unittest.TestCase):
         rows = rings.check(w, catalog.load())["rows"]
         self.assertEqual([r["walk"] for r in rows if r["piece"] == "spawn portal"], [0])
 
+    def test_portal_in_a_channel_starts_on_the_mainland(self):
+        w = worldmod.synthetic(["##.######"], ents={"multiplayer_portal": [(2, 0)], "pigking": [(6, 0)]},
+                               nodes=[("A:0:R", set())], node_rows=["11.111111"])
+        rows = rings.check(w, catalog.load())["rows"]
+        self.assertEqual([r["walk"] for r in rows if r["piece"] == "Pig King"], [3])
+
     def test_only_ocean_underscore_names_are_water(self):
         w = worldmod.synthetic(["##"])
         w.tile_ids.update({"OCEANIC_GRASS": 250, "OCEAN_MOD": 251})
