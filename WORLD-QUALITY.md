@@ -63,11 +63,33 @@ The rules are flexible; the owner said so.
 - **Cave entrance spread (Claude).** Matters once caves are in scope.
 - **Later, not first:** seasonal coverage, sailing times.
 
+## Where the group bases, and what that means for the layout
+
+**Owner:** the group bases in safe places where the surrounding area is a net positive or neutral. Being next to a particular set piece is not required, but Pig King with a good wormhole nearby usually makes a decent spot.
+
+**Owner's proposal, numbers are a first guess:** the centre holds the set pieces and the resources that take work (trees, boulders), with fewer basic resources, about 75% of normal. The edges hold the basic resources (grass, saplings), so players have a reason to go there. Players will carry some back to base, and the edge refills.
+
+**Claim to check (Claude):** the edge may not refill. Per the server repo's notes (`docs/research/worldgen-layout.md`, "Resource regrowth"), `basicresource_regrowth` only puts grass, saplings, berry bushes and flint back within 60 units of a player spawn point, nowhere else. A tuft or sapling that is dug up at the edge is gone; one that is only picked regrows. So the proposal works if players harvest the edge and fails if they dig it up. If that matters, either leave it to play style or add edge regrowth, which would make this more than a generation-only mod.
+
+**What the community says (web research by an Opus agent, 2026-12-14).** Sources are mostly Steam discussion threads and the dontstarve.wiki.gg guides, 2017 to 2023. Reddit and the Klei forums could not be opened, so this is a partial picture, and opinions vary by character and play style.
+
+- Most agreed: base central to the fixed landmarks visited often, about the same distance to each. Named most: Pig King, the Oasis, beefalo, the big swamp.
+- Fixed resources count more than movable ones. Reeds, cactus, rabbit holes and Pig King cannot be moved; most other things can be replanted at base.
+- Also named: where several biomes meet, near a cave entrance, near a road, next to (not inside) a swamp, the Oasis for summer.
+- Avoided: meteor fields, MacTusk camps, the coast (wasted walking, blocks expansion), deep forest, ponds (frogs), sinkholes (bats).
+- Wormholes: players check where they lead before choosing a spot, and base near one that reaches a far resource.
+- Whole maps: players dislike "spaghetti" maps with thin branches and inland water with nothing in it, and want chunky, rounded biomes. The Oasis is often called too far from everything.
+- Disputed: Pig King (popular, also called overrated), beefalo (protection, also called a trap), the Oasis, the spawn portal.
+- Uncompromising Mode: almost no community advice found. Its wiki says trapdoor spiders live in savanna, which weakens the beefalo advice, and the Hooded Forest is a viable summer base.
+
+This matches the owner's description: the community also picks a base by the whole area and by wormholes, not by one set piece.
+
 ## One score or many
 
 - **Astra:** no single "goodness" number at first. Show candidate worlds side by side with layers and a few plain figures.
 - **Claude:** keep a sortable rank, by dead area and worst trips, so 20 candidates have a viewing order. Always show the breakdown behind it.
-- **Open:** the owner decides.
+- **Owner:** both. Judging a world is done by eye today and that is the best available, so the maps stay; a ranked list on top is wanted.
+- **Claude:** check the rank against the eye. The owner rates a handful of worlds by looking at the maps, and the rank has to put them in about the same order before it is trusted.
 
 ## First tool, as proposed
 
@@ -80,12 +102,20 @@ Read a save (tile map, entities, topology, roads) and report, for one world:
 
 No seasons and no sailing times in the first version. The 12 cached saves in `~/.cache/dsttest/out/` are enough to try it on.
 
-## Open questions for the owner
+## Owner's answers (2026-12-14)
 
-1. Is "dead region" (no renewable value, not on a route) a fair version of the no-dead-space rule?
-2. Which places does the group return to? That list decides what counts as a major location.
-3. Which places should stay remote on purpose?
-4. A ranked list of worlds, or maps to compare by eye?
+1. "Dead region" (no renewable value, not on a route) is a fair version of the no-dead-space rule.
+2. The group returns to its base. See "Where the group bases" above.
+3. What should stay remote: undecided. Probably destructive set pieces and ones that cannot be based next to.
+4. Both a ranked list and maps.
+5. On changing how tasks attach, the riskiest way to get a better layout: the owner is willing to take that risk if it pays off. It stays last in order, after measuring and after `branching`, but it is not ruled out.
+
+## Still open
+
+- Which set pieces count as destructive or impossible to base next to. Needs a list.
+- How to class things players usually destroy (beehives, spider dens).
+- Whether the edge refills under the centre and edge proposal.
+- What counts as a safe base area: which hazards, at what distance.
 
 ## Not in scope
 
