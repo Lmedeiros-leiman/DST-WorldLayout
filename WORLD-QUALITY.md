@@ -67,9 +67,7 @@ The rules are flexible; the owner said so.
 
 **Owner:** the group bases in safe places where the surrounding area is a net positive or neutral. Being next to a particular set piece is not required, but Pig King with a good wormhole nearby usually makes a decent spot.
 
-**Owner's proposal, numbers are a first guess:** the centre holds the set pieces and the resources that take work (trees, boulders), with fewer basic resources, about 75% of normal. The edges hold the basic resources (grass, saplings), so players have a reason to go there. Players will carry some back to base, and the edge refills.
-
-**Claim to check (Claude):** the edge may not refill. Per the server repo's notes (`docs/research/worldgen-layout.md`, "Resource regrowth"), `basicresource_regrowth` only puts grass, saplings, berry bushes and flint back within 60 units of a player spawn point, nowhere else. A tuft or sapling that is dug up at the edge is gone; one that is only picked regrows. So the proposal works if players harvest the edge and fails if they dig it up. If that matters, either leave it to play style or add edge regrowth, which would make this more than a generation-only mod.
+**Scrapped for now (owner, 2026-12-14):** putting basic resources at the edges and set pieces in the centre. The edge would not refill: `basicresource_regrowth` only puts grass, saplings, berry bushes and flint back within 60 units of a player spawn point (server repo, `docs/research/worldgen-layout.md`), so anything dug up at the edge is gone.
 
 **What the community says (web research by an Opus agent, 2026-12-14).** Sources are mostly Steam discussion threads and the dontstarve.wiki.gg guides, 2017 to 2023. Reddit and the Klei forums could not be opened, so this is a partial picture, and opinions vary by character and play style.
 
@@ -83,6 +81,40 @@ The rules are flexible; the owner said so.
 - Uncompromising Mode: almost no community advice found. Its wiki says trapdoor spiders live in savanna, which weakens the beefalo advice, and the Hooded Forest is a viable summer base.
 
 This matches the owner's description: the community also picks a base by the whole area and by wormholes, not by one set piece.
+
+## Scoring biomes before the map exists
+
+**Owner's idea:** rank the biomes and terrain kinds, so a world can be scored from what it was given before any land is placed. An empty forest might be 1 or -1, a mandrake forest with a MacTusk camp a 3.
+
+**How the game builds a world, from the scripts** (`map/tasksets/forest.lua`, `map/tasks/forest.lua`, `map/rooms/forest/`):
+
+- A world is a list of tasks (biomes). The default surface has 10 mainland tasks and 5 Lunar Island tasks that are always there, plus 5 picked at random from 10 optional ones.
+- Each task is a list of rooms, some with a random count ("Forest x2-4"). A room is a patch of one turf with its own contents: fixed counts, set pieces, and things scattered by density.
+- Some pieces are not part of any room. The 8 wormholes, 10 cave entrances and 2 Touch Stones are dropped into tasks picked at random from a list.
+- Other mods add tasks and rooms. The 12 test worlds have 18 rooms the game scripts do not define, most from Uncompromising Mode (the Hooded Forest's `GiantTrees` rooms, rice patches and others).
+
+**What this means (Claude):** most of a world's biome score is the same in every world, because the 15 required tasks never change. What differs between worlds is which 5 optional tasks were picked, the random room counts, where the loose pieces landed, and what other mods added. A biome score is good for comparing those, and for rating a place on the map. It cannot say whether the biomes are well arranged; that is what rings, trips and wormholes measure.
+
+**First draft, built:** [BIOMES.md](BIOMES.md) lists all 129 surface rooms and 74 tasks from the game scripts with what each holds, a draft score, and how many of the 12 test worlds had it. `tools/biomes.py` writes it from `tools/biome-points.tsv`, the table that says what each thing is worth. The draft rule:
+
+| Kind | Points | Examples |
+|---|---|---|
+| Landmark | 2 each | Pig King, MacTusk camp, mandrake, Dragonfly, Oasis, Bee Queen |
+| Fixed renewable (can't be moved to base) | 1 each | reeds, cactus, rabbit holes, ponds, beefalo, mushrooms |
+| Basic resources | 1 for the room when they cover 1% of it or more | grass, saplings, trees, boulders, flint |
+| Hazard | -1 for the room | spider dens, killer bees, tentacles, clockworks |
+
+Kinds are counted once, so ten spider dens cost the same as one.
+
+**How the draft compares with the owner's examples:** a plain forest room scores 2 (trees and mushrooms), the mandrake room 3, a MacTusk camp on savanna 2 (2 for the camp, 1 for basics, -1 for the hazard), the graveyard 0, a spider village 0.
+
+**Known problems with the draft (Claude):**
+
+- Fixed things stack too easily. The deciduous background room scores 6 with no landmark, the same as the hot springs.
+- Hazards are one flat -1. A room of tentacles and a room with one spider den lose the same.
+- Rooms from other mods are not scored; their definitions have to be read from those mods.
+- The task score adds its rooms at their highest count, so big tasks win by size.
+- The points are a first guess. They are the owner's to set.
 
 ## One score or many
 

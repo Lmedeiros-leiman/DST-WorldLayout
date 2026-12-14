@@ -1,0 +1,86 @@
+# What a room's contents are worth. Edit freely, then run tools/biomes.py.
+# name: a prefab or static layout named in the room.  kind: landmark (2 points each), fixed (1 point
+# each: a renewable thing that can't be moved to base), basic (counted by density, 1 point for the
+# room if together they cover 1% of it or more), hazard (-1 for the room if it has any).
+# name	kind	label
+DefaultPigking	landmark	Pig King
+TorchPigking	landmark	Pig King
+DragonflyArena	landmark	Dragonfly
+Oasis	landmark	Oasis
+AntlionSpawningGround	landmark	Antlion
+MoonbaseOne	landmark	Moon Stone
+beequeenhive	landmark	Bee Queen
+walrus_camp	landmark	MacTusk camp
+mandrake_planted	landmark	mandrake
+critterlab	landmark	Rock Den
+cave_entrance	landmark	cave entrance
+wormhole_MARKER	landmark	wormhole
+moose_nesting_ground	landmark	Moose/Goose nest
+hotspring	landmark	hot spring
+PigTown	landmark	pig town
+beefalo	fixed	beefalo
+lightninggoat	fixed	Volt Goats
+reeds	fixed	reeds
+cactus	fixed	cactus
+oasis_cactus	fixed	cactus
+rabbithole	fixed	rabbit holes
+pond	fixed	ponds
+pond_mos	fixed	ponds
+tallbirdnest	fixed	tallbird nests
+catcoonden	fixed	catcoon dens
+beehive	fixed	beehives
+molehill	fixed	moles
+tumbleweedspawner	fixed	tumbleweeds
+buzzardspawner	fixed	buzzards
+carrot_planted	fixed	carrots
+marbletree	fixed	marble
+pighouse	fixed	pig houses
+rock_ice	fixed	ice
+red_mushroom	fixed	mushrooms
+green_mushroom	fixed	mushrooms
+blue_mushroom	fixed	mushrooms
+moon_fissure	fixed	moon fissures
+moonglass_rock	fixed	moon glass
+rock_avocado_bush	fixed	stone fruit
+meteorspawner	fixed	meteor field
+grassgekko	fixed	grass gekkos
+grass	basic	grass
+perma_grass	basic	grass
+sapling	basic	saplings
+sapling_moon	basic	saplings
+twiggytree	basic	twiggy trees
+ground_twigs	basic	twigs
+berrybush	basic	berries
+berrybush_juicy	basic	berries
+evergreen	basic	trees
+evergreen_sparse	basic	trees
+evergreen_normal	basic	trees
+evergreen_tall	basic	trees
+evergreen_short	basic	trees
+deciduoustree	basic	trees
+trees	basic	trees
+tree	basic	trees
+marsh_tree	basic	trees
+moon_tree	basic	trees
+flint	basic	flint
+rock1	basic	boulders
+rock2	basic	boulders
+rocks	basic	boulders
+rock_flintless	basic	boulders
+rock_moon	basic	boulders
+spiderden	hazard	spider dens
+moonspiderden	hazard	spider dens
+wasphive	hazard	killer bees
+tentacle	hazard	tentacles
+mermhouse	hazard	merms
+houndmound	hazard	hound mounds
+walrus_camp	hazard	MacTusk
+knight	hazard	clockworks
+bishop	hazard	clockworks
+rook	hazard	clockworks
+trap_teeth_maxwell	hazard	traps
+beemine_maxwell	hazard	traps
+deerclops	hazard	Deerclops
+ChessSpot1	hazard	clockworks
+ChessSpot2	hazard	clockworks
+ChessSpot3	hazard	clockworks
