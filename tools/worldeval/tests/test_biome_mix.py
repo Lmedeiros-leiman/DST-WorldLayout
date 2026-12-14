@@ -58,6 +58,15 @@ class BiomeMix(unittest.TestCase):
         self.assertEqual(result["figures"]["land with nothing useful (%)"], 50.0)
         self.assertEqual(result["rows"][0]["empty (%)"], 0.0)
 
+    def test_small_mainland_part_of_a_node_still_counts(self):
+        world = worldmod.synthetic(
+            ["#" * 40 + ".." + "#" * 12], ents={"pigking": [(2, 0)]},
+            nodes=[("A:0:Room", set()), ("B:0:Room", set())],
+            node_rows=["1" * 25 + "2" * 15 + ".." + "2" * 12],
+        )
+        result, _ = self.run_check(world)
+        self.assertEqual(result["figures"]["land with nothing useful (%)"], 37.5)
+
 
     def test_tile_weighted_empty_share(self):
         world = worldmod.synthetic(

@@ -99,7 +99,7 @@ def check(world, cat):
     counted = []
     for node in world.nodes:
         tiles = int(on_main[node.index])
-        if tiles < MIN_TILES:
+        if not tiles or counts[node.index] < MIN_TILES:   # the size floor is for the whole node
             continue
         labels, hazard, basics = held_main.get(node.index, (set(), 0, False))
         counted.append({"tiles": tiles, "usefulness": min(len(labels), CAP), "hazard": hazard, "basics": basics})
