@@ -99,8 +99,8 @@ moon_altar_rock_glass	moon altar pieces	landmark	2	0
 moon_altar_rock_idol	moon altar pieces	landmark	2	0	
 moon_altar_rock_seed	moon altar pieces	landmark	2	0	
 statueharp_hedgespawner	hedge maze statue	landmark	2	0	
-gravestone	graves	landmark	2	0	
-mound	graves	landmark	2	0	
+gravestone	graves	basic	1	0	dug once, then gone
+mound	graves	basic	1	0	dug once, then gone
 storage_robot	W.O.B.O.T.	landmark	2	0	
 beequeenhive	Bee Queen	landmark	2	1	
 dragonfly_spawner	Dragonfly	landmark	2	2	

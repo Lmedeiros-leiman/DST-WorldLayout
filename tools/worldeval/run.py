@@ -2,7 +2,8 @@
 """run.py [-o OUT] [--only a,b] <save file or folder>...
 
 Runs every checker in checkers/ on each save (<tag>_save.lua in a folder) and writes, per world,
-OUT/<world>/<checker>.json, the checker's map layers as PNG, and OUT/<world>/report.md.
+OUT/<world>/<checker>.json, the checker's map layers as PNG, and OUT/<world>/report.md; with several
+worlds also OUT/index.md, one row per world.
 OUT defaults to ./worldeval-out. Exits 1 if a checker raised.
 """
 import argparse, glob, importlib, json, os, pkgutil, sys, traceback
@@ -49,6 +50,40 @@ def report(world, results, cat):
     return "\n".join(out)
 
 
+# The figures shown side by side in index.md: (checker, figure, short heading, True when lower is better).
+INDEX = [("base_anywhere", "sparse spots (%)", "sparse spots %", True),
+         ("biome_mix", "land with nothing useful (%)", "empty rooms %", True),
+         ("rings", "deepest ring", "deepest ring", True),
+         ("rings", "outermost landmarks", "outermost landmarks", None),
+         ("wormholes", "wasted pairs", "wasted pairs", True),
+         ("wormholes", "network shrinks trips by (%)", "wormholes shrink trips %", False),
+         ("trips", "best area mean trip (tiles)", "best base mean trip", True),
+         ("trips", "spread (last / best)", "base spread", True),
+         ("biome_mix", "attractions missing", "missing", None)]
+
+
+def index(summaries):
+    """One row per world. The order is a draft rank: the mean of each world's rank on the figures that
+    have a better direction. It is a viewing order, not a verdict."""
+    names = sorted(summaries)
+    score = {n: [] for n in names}
+    for checker, figure, _, lower in INDEX:
+        vals = {n: summaries[n].get(checker, {}).get(figure) for n in names}
+        nums = {n: v for n, v in vals.items() if isinstance(v, (int, float))}
+        if lower is None or len(nums) < 2:
+            continue
+        order = sorted(nums, key=lambda n: nums[n] if lower else -nums[n])
+        for rank, n in enumerate(order):
+            score[n].append(rank)
+    mean = {n: (sum(v) / len(v) if v else 0.0) for n, v in score.items()}
+    out = ["# Worlds", "", "Best draft rank first. Each world's folder has its report and maps.", "",
+           "| world | " + " | ".join(h for _, _, h, _ in INDEX) + " |", "|---|" + "---:|" * len(INDEX)]
+    for n in sorted(names, key=lambda n: (mean[n], n)):
+        cells = [cell(summaries[n].get(c, {}).get(f, "")) for c, f, _, _ in INDEX]
+        out.append("| [%s](%s/report.md) | " % (n, n) + " | ".join(cells) + " |")
+    return "\n".join(out) + "\n"
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("saves", nargs="+")
@@ -62,6 +97,7 @@ def main():
     mods = discover(set(filter(None, args.only.split(","))))
     cat = catalog.load()
     failed = False
+    summaries = {}
     for path in paths:
         world = worldmod.load(path)
         folder = os.path.join(args.out, world.name)
@@ -83,8 +119,11 @@ def main():
             json.dump(res, open(os.path.join(folder, name + ".json"), "w"), indent=1, default=str)
             results.append((mod, res))
         open(os.path.join(folder, "report.md"), "w").write(report(world, results, cat) + "\n")
+        summaries[world.name] = {m.__name__.split(".")[-1]: r.get("figures", {}) for m, r in results}
         print("%s: %s" % (world.name, ", ".join(
             "%s %s" % (m.__name__.split(".")[-1], "FAILED" if "error" in r else "ok") for m, r in results) or "no checkers"))
+    if len(summaries) > 1:
+        open(os.path.join(args.out, "index.md"), "w").write(index(summaries))
     sys.exit(1 if failed else 0)
 
 
