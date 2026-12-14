@@ -128,6 +128,29 @@ Kinds are counted once, so ten spider dens cost the same as one.
 
 **Where the draft and Astra differ:** the draft uses one number with a flat -1 for hazards and adds rooms up; Astra wants hazard as its own number and no totals. Both agree that mod rooms stay unscored and that this measures content, not arrangement. Claude sides with Astra on splitting hazard out and on the roll-up, which also fixes two of the draft's known problems. Owner to decide.
 
+## The base-anywhere rule
+
+**Owner (2026-12-14):** a good world is one where any location picked for a base has at least something going. Clearing space is easy, so an empty lot is bad generation. A dangerous place you can base in is not the same as a boring one, and a zero cannot stand for both. Neighbours matter: Dragonfly next to Pig King, or ponds for characters who can farm frogs.
+
+**Agreed:**
+
+- Open ground is not worth points. Astra withdrew its earlier position: space to build is a condition for basing somewhere, not a reason to.
+- Two numbers, interest and danger. Boring is low on both. Hostile things that can be farmed (frogs, MacTusk, Dragonfly) earn interest; danger records what threatens a base standing there.
+- Measure spots on the finished map by what is within reach of them, not rooms on their own. A spot between two rooms sees both, which is how neighbouring features get counted.
+- Report the share of spots with nothing going, the low end, and a map of them, so good areas cannot hide dull ones.
+
+**Not agreed:**
+
+| | Claude | Astra |
+|---|---|---|
+| Which spots | Every land spot, as the owner said | Only plausible base sites; not forced set pieces or places nobody would settle |
+| Neighbouring features | No special rule; both are in reach of the same spot | A capped bonus when features complement each other, without counting them twice |
+| Characters | Not modelled; tag things like ponds "needs fighting" | Selectable character or party profiles, plus a general one |
+| Reach | One distance, about a screen and a half, tuned on real maps | Two walking distances, about 20 tiles (short walk) and 60 (local outing) |
+| "Something going" | Any distinct kind of resource, landmark, creature or wormhole | More than starter resources: a real renewable supply, seasonal activity, encounter, progression reward or travel link |
+
+**Also raised:** a map where every spot has the same things in reach passes the test and is still dull, so the report should show how much neighbourhoods differ (Claude). Walking reach is measured along walkable ground; boats and wormholes are shown separately (Astra).
+
 ## One score or many
 
 - **Astra:** no single "goodness" number at first. Show candidate worlds side by side with layers and a few plain figures.
