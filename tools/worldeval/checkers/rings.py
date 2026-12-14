@@ -150,7 +150,10 @@ def check(world, cat):
     spawn = world.spawn
     distances = distances_wh = None
     if spawn is not None:
-        source = [world.tile(*spawn)]
+        source = world.tile(*spawn)
+        if not world.land[source[1], source[0]]:   # a portal saved on the shore
+            source = world.nearest_land(*source) or source
+        source = [source]
         distances = world.walk(source)
         distances_wh = world.walk(source, wormholes=True)
 

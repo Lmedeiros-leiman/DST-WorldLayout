@@ -102,7 +102,7 @@ def check(world, cat):
         if not tiles or counts[node.index] < MIN_TILES:   # the size floor is for the whole node
             continue
         labels, hazard, basics = held_main.get(node.index, (set(), 0, False))
-        counted.append({"tiles": tiles, "usefulness": min(len(labels), CAP), "hazard": hazard, "basics": basics})
+        counted.append({"index": node.index, "tiles": tiles, "usefulness": min(len(labels), CAP), "hazard": hazard, "basics": basics})
     total_tiles = sum(row["tiles"] for row in counted)
     useful_empty = sum(row["tiles"] for row in counted if row["usefulness"] == 0)
     nothing_empty = sum(row["tiles"] for row in counted if row["usefulness"] == 0 and not row["basics"])
@@ -165,6 +165,8 @@ def check(world, cat):
     values = np.full(world.node_of.shape, np.nan, dtype=float)
     for index, row in node_data.items():
         values[world.node_of == index] = row["usefulness"]
+    for row in counted:   # the mainland part of a node shows what stands on the mainland
+        values[(world.node_of == row["index"]) & mainland] = row["usefulness"]
     layer = render.heat(render.base(world, dim=0.4), world, values, 0, CAP)
     render.legend(layer, [((40, 90, 220), "nothing useful"), ((230, 50, 40), "4 or more kinds")])
 

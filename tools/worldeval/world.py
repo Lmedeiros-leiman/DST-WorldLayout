@@ -92,7 +92,7 @@ class World:
         and are left out."""
         known = LAND_RANGES + NOT_LAND_RANGES
         return {name: tid for name, tid in self.tile_ids.items()
-                if not any(lo <= tid <= hi for lo, hi in known) and not name.startswith("OCEAN")}
+                if not any(lo <= tid <= hi for lo, hi in known) and not name.startswith("OCEAN_")}
 
     @property
     def land_parts(self):
