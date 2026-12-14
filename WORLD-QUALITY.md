@@ -116,6 +116,18 @@ Kinds are counted once, so ten spider dens cost the same as one.
 - The task score adds its rooms at their highest count, so big tasks win by size.
 - The points are a first guess. They are the owner's to set.
 
+**Astra's view (given without seeing the draft):**
+
+- A room score is sound as an estimate of what a world was set up to hold. It cannot promise the contents placed, or say where rooms land, how big they are or how far apart. Compare the estimate with the real entities after generation.
+- Two scores per room, not one: usefulness 0 to 4 and hazard 0 to 3. Danger is kept visible on its own, because a dangerous place can also be worth visiting. Zero usefulness means ordinary ground or route space, not "bad".
+- Keep the kinds of value apart, so a one-time find and a MacTusk camp that returns every winter do not look the same.
+- Repeated copies of a room count for less each time, and a unique feature is credited once.
+- A mod room with unknown contents is "unscored", never zero.
+- Roll up without a plain total: per task, the median usefulness and the share of zero rooms; per world, the share of rooms with useful content, the low end, and a separate list of unique attractions. A total lets one great room hide many dull ones.
+- Score the background rooms and the pieces dropped into tasks too, not only the named rooms.
+
+**Where the draft and Astra differ:** the draft uses one number with a flat -1 for hazards and adds rooms up; Astra wants hazard as its own number and no totals. Both agree that mod rooms stay unscored and that this measures content, not arrangement. Claude sides with Astra on splitting hazard out and on the roll-up, which also fixes two of the draft's known problems. Owner to decide.
+
 ## One score or many
 
 - **Astra:** no single "goodness" number at first. Show candidate worlds side by side with layers and a few plain figures.
