@@ -701,7 +701,9 @@ local function choose_ends(m, rng, centre, from, ends_all)
             if from[mine[k]] > from[mine[far]] then far = k end
         end
         local old = mine[far]
-        local pool = {}
+        -- as far from the other areas' ends as can be had: 45 tiles, 30, or just END_GAP
+        local tiers = {}
+        for a = 1, #AREA_GAP + 1 do tiers[a] = {} end
         for i = 0, m.N - 1 do
             local d = from[i]
             local t = m.biome[i]
@@ -712,8 +714,16 @@ local function choose_ends(m, rng, centre, from, ends_all)
                 for _, e in ipairs(ends_all) do
                     if e ~= old and dist2(m, i, e) < END_GAP * END_GAP then okgap = false; break end
                 end
-                if okgap then pool[#pool + 1] = { i, dist2(m, i, old) } end
+                if okgap then
+                    local a = 1
+                    while AREA_GAP[a] ~= nil and not off_others(i, AREA_GAP[a]) do a = a + 1 end
+                    tiers[a][#tiers[a] + 1] = { i, dist2(m, i, old) }
+                end
             end
+        end
+        local pool = {}
+        for a = 1, #tiers do
+            if #tiers[a] > 0 then pool = tiers[a]; break end
         end
         if #pool > 0 then
             table.sort(pool, function(a, b)
@@ -1013,8 +1023,10 @@ local function plan_nests(m, entities, wormholes)
             spots[#spots + 1] = i
         end
     end
-    -- the spot farthest (walking) from every reason and from the other nests, for nest k
+    -- The spot farthest (walking) from every reason and from the other nests, for nest k. With
+    -- least: only land at least that many walking tiles from them all and from nest k itself.
     local function farthest(k, least)
+        local own = least > 0 and walk(m, { nests[k][2] }, least) or {}
         local from = {}
         for _, i in ipairs(reasons) do from[#from + 1] = i end
         for j, n in ipairs(nests) do
@@ -1025,7 +1037,7 @@ local function plan_nests(m, entities, wormholes)
         for _, need in ipairs(NEST_GAP) do
             for _, i in ipairs(spots) do
                 local v = d[i]
-                if v ~= nil and v >= least * 2 and (bd == nil or v > bd) and not m.taken[i] then
+                if v ~= nil and v >= least * 2 and own[i] == nil and (bd == nil or v > bd) and not m.taken[i] then
                     -- apart from the camps and from every other nest where it stands now, moved or
                     -- not; across a river counts too
                     local clear = true
