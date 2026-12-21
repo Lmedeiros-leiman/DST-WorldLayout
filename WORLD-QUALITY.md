@@ -108,7 +108,9 @@ Four worlds had no or one good base area as generated; with hubs every world has
 
 **Design to build (owner leans to more pairs and mini hubs; not yet told to start):**
 
-- Four hubs, each a clearing with its ends 15 to 25 tiles apart so a base fits between them.
+- Four hubs. They must not look like hubs (owner, 2026-12-21: the first mock-up "has an obvious center"): the ends of one area sit at uneven distances from it, from about 8 to 45 walking tiles, with no ring and no marked centre.
+- Ends of one area may share a biome, but not all of them. When all would land on one kind of ground, the outermost end goes to the nearest neighbouring biome instead (across the river, into the desert next door), never deeper into the same biome. The owner rejected a stricter version that forced every end onto different ground and moved the whole area.
+- An end may sit nearer to danger than a base would (8 tiles from a dangerous thing in the mock-up, against 15 for a base spot); area centres stay 35 tiles from the worst dangers.
 - One hub near spawn, three far apart on safe ground, pulled toward the far landmarks.
 - Six pairs, each hub linked to the other three. The game's own eight wormholes are removed: 12 wormholes, none placed at random.
 - Done where the game links the markers (`Graph:SwapOutWormholeMarkers`), when every position is known. The one-shot sanity wormholes are left alone.
