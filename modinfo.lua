@@ -90,7 +90,7 @@ configuration_options = {
     {
         name = "spread_nests",
         label = "Goose nests spread out",
-        hover = "A Moose/Goose nest with another nest or a MacTusk camp close by moves to the emptiest part of the mainland, so every end of the map gets a reason to visit.",
+        hover = "Moose/Goose nests that crowd each other or a MacTusk camp move to parts of the mainland with no landmark, camp or nest, so every end of the map gets a reason to visit.",
         options = {
             { description = "Yes", data = true },
             { description = "No", data = false },

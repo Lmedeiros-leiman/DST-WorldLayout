@@ -250,6 +250,13 @@ if opts.wormhole_areas and not kept and #markers >= 2 then
                 local d = math.sqrt((tb.x - p[k].x) ^ 2 + (tb.z - p[k].z) ^ 2)
                 check(d > 16, "wormhole at %d,%d (units) is %.1f units from a tallbird nest", p[k].x, p[k].z, d)
             end
+            -- and of a MacTusk hunting party: 20 tiles from the camp (not the island end, across the water)
+            local x, y = tile_of(p[k])
+            for _, c in ipairs(ents.walrus_camp or {}) do
+                local cx, cy = tile_of(c)
+                check((cx - x) ^ 2 + (cy - y) ^ 2 > 20 * 20 or on_island({ x, y }), "wormhole at %d,%d is %.1f tiles from a MacTusk camp",
+                    x, y, math.sqrt((cx - x) ^ 2 + (cy - y) ^ 2))
+            end
         end
     end
     -- every two areas linked once: the areas come from the pass's own record of each end, and
@@ -309,6 +316,18 @@ for _, p in ipairs(root.pairs or {}) do
     print(string.format("PAIR %d %d %d %d", ax, ay, bx, by))
 end
 
+-- how much of each biome (task) is turf a goose nest may move onto
+local task_share = {}
+do
+    local T = save.map.world_tile_map
+    local all, good = {}, {}
+    for i, id in pairs(room_of) do
+        local task = id:match("^([^:]*)")
+        all[task] = (all[task] or 0) + 1
+        if tiles[i] == T.GRASS or tiles[i] == T.FOREST or tiles[i] == T.DECIDUOUS then good[task] = (good[task] or 0) + 1 end
+    end
+    for task, n in pairs(all) do task_share[task] = (good[task] or 0) / n end
+end
 local nests = {}
 for _, nb in ipairs(nests_before) do
     local e = nb.e
@@ -332,8 +351,15 @@ for _, nb in ipairs(nests_before) do
         for _, p in ipairs(root.pairs or {}) do
             for k = 1, 2 do
                 local wx, wy = tile_of(p[k])
-                check(math.max(math.abs(wx - x), math.abs(wy - y)) > 2, "goose nest moved to %d,%d, onto a wormhole", x, y)
+                check((wx - x) ^ 2 + (wy - y) ^ 2 >= 15 * 15, "goose nest moved to %d,%d, %.1f tiles from a wormhole", x, y,
+                    math.sqrt((wx - x) ^ 2 + (wy - y) ^ 2))
             end
+        end
+        -- not onto a patch of grass in a biome of other ground (a desert): land.lua asks for 10% of
+        -- the biome on such turf, counted a little differently, so this fails under 7%
+        local task = task_at(x, y)
+        if task_share[task] ~= nil then
+            check(task_share[task] >= 0.07, "goose nest moved to %d,%d in %s, %.0f%% of it goose ground", x, y, task, task_share[task] * 100)
         end
     end
 end

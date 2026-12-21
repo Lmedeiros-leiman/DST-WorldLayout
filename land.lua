@@ -5,8 +5,9 @@
 -- meet, or none. This replaces them with 12 wormholes in four areas, every area linked to the
 -- other three, so each area has three wormholes leading to three different parts of the map.
 -- An area is not marked and has no visible centre: its three ends sit at uneven distances
--- (about 6 to 46 walking tiles from a point nobody sees), and when all three would stand on the
--- same kind of ground the outermost one goes to the nearest other biome instead.
+-- (about 6 to 46 walking tiles from a point nobody sees), each in another biome and on turf of
+-- another colour where that can be had, and away from the wormholes of the other areas, so two
+-- areas don't run into one place with six wormholes.
 --
 -- How: the game turns "wormhole_MARKER" entities into linked wormholes in
 -- Graph:SwapOutWormholeMarkers, at the very end of world generation, two by two in list order.
@@ -22,9 +23,10 @@
 -- also get a breeding ground with four nests in one room, so some ends of the map have two or
 -- three nests (or a nest beside a MacTusk camp) and others nothing. A nest with another nest
 -- or a MacTusk camp within NEST_GAP tiles moves to the land farthest from every landmark,
--- wormhole, camp and other nest: a reason to go back there each spring. A nest only goes onto
--- NEST_GROUND, so never into a desert or a swamp. Of two nests the one with a pond beside it
--- (a set piece, static_layouts/moose_nest.lua) is the one that stays.
+-- camp and other nest: a reason to go back there each spring. A nest only goes onto NEST_GROUND
+-- in a biome that has a fair share of it, so never into a desert or a swamp, nor onto the patch
+-- of grass inside one. Of two nests the one with a pond beside it (a set piece,
+-- static_layouts/moose_nest.lua) is the one that stays.
 
 local G = GLOBAL
 
@@ -43,19 +45,28 @@ if Graph == nil or Graph.SwapOutWormholeMarkers == nil then
 end
 
 local AREAS = 4
-local APART = { 70, 50, 35 }  -- walking tiles between two area centres; the next value is tried when four don't fit
+-- walking tiles between two area centres; the next value is tried when four don't fit. An end
+-- stands up to 46 (62 at the widest) from its centre, so centres under about 110 apart can
+-- have their ends side by side.
+local APART = { 70, 50, 35 }
 local BANDS = { { 6, 14 }, { 16, 30 }, { 30, 46 } }  -- walking tiles from an area's centre to each of its ends
 local END_GAP = 14         -- tiles between any two wormhole ends
--- What an end is looked for, best first: { in a biome none of the area's other ends stands in,
--- tiles from the water, walking tiles from a dangerous thing, tiles from the area's other ends
--- in the same biome }. Half of a mainland lies within 5 tiles of water, so "inland" can't ask
--- for much.
-local WANTS = { { true, 6, 15, 0 }, { true, 3, 15, 0 }, { true, 3, 8, 0 },
-    { false, 6, 15, 30 }, { false, 3, 15, 30 }, { false, 3, 15, 0 }, { false, 0, 15, 0 } }
+-- tiles between an end and the ends of the other areas: the first that can be had with a spot
+-- 3 tiles inland, else END_GAP. Two areas side by side read as one place with six wormholes.
+local AREA_GAP = { 45, 30 }
+-- What an end is looked for, best first: { other ground than the area's earlier ends (2: another
+-- biome and turf of another colour, 1: another biome, 0: any), tiles from the water, tiles from
+-- the area's other ends in the same biome }. Half of a mainland lies within 5 tiles of water, so
+-- "inland" can't ask for much.
+local WANTS = { { 2, 6, 0 }, { 2, 3, 0 }, { 1, 6, 0 }, { 1, 3, 0 },
+    { 0, 6, 30 }, { 0, 3, 30 }, { 0, 3, 0 }, { 0, 0, 0 } }
 local PATCH = 2            -- "in another biome" means that biome on every tile this far around, not its edge
 local BASE_SAFE = 15       -- walking tiles from a dangerous thing: an area centre and its ends
-local END_SAFE = 8         -- the same for an end moved to another biome (and for a goose nest)
+local END_SAFE = 8         -- the same for a goose nest that moves, and tiles for the island end on Lunar Island
 local BOSS_CLEAR = 35      -- walking tiles from the worst dangers to an area centre
+local WALRUS_CLEAR = 20    -- tiles from a MacTusk camp to an end: the hunting party wanders 40 units (10 tiles) from the
+                           -- camp and goes after a player within 40 of it (brains/walrusbrain.lua: MAX_WANDER_DIST,
+                           -- MAX_PLAYER_STALK_DISTANCE)
 local METEOR_REACH = 18    -- tiles from a meteor spawner's tile: showers reach 67 units, 16.75 tiles
                            -- (components/meteorshower.lua: METEOR_SHOWER_SPAWN_RADIUS 60 plus up to 7), and the tile is rounded
 local TALLBIRD_CLEAR = 5   -- tiles from a tallbird nest: the bird defends 12 units around it, 16 in spring
@@ -68,6 +79,12 @@ local NEST_GAP = { 40, 30, 20 }  -- tiles: a nest with another nest or a MacTusk
 local NEST_POND = 6        -- world units: a nest with a pond this near is a set piece (the layout puts it 5 away)
 local ROAD_CLEAR = 2       -- tiles kept free on each side of a road's line (the drawn road curves between its points)
 local NEST_GROUND = { "GRASS", "FOREST", "DECIDUOUS" }
+local NEST_SHARE = 0.10    -- and only in a biome with this much of its land on such turf: not the grass around the Oasis
+                           -- (measured: the two deserts 0 to 5%, the savannas 6 to 32%, forests and grasslands 58% up)
+local NEST_WORMHOLE = 15   -- tiles from a moved nest to a wormhole
+local NEST_EMPTY = 70      -- walking tiles: suitable land this far from every landmark, camp and nest is empty, and
+local NEST_FILL = 2        -- up to this many nests that are not crowded move to fill it,
+local NEST_SPARE = 35      -- each one a nest with a landmark, a camp or another nest within this many tiles
 local RETRIES = 4          -- area centres given up on (no room for their ends) before the game's wormholes are kept
 local BAN = 15             -- tiles around such a centre that the next try leaves out
 local SNAP = 6             -- tiles: an entity standing on water counts from the land this close to it
@@ -264,7 +281,7 @@ end
 -- can't be read, the turf stands in for the biome.
 local function read_biomes(m, root)
     local w, h = m.w, m.h
-    local biome, keys, count, mapped = {}, {}, 0, 0
+    local biome, keys, names, count, mapped = {}, {}, {}, 0, 0
     local ok, err = G.pcall(function()
         local ws = G.WorldSim
         for id in pairs(root:GetNodes(true)) do
@@ -276,7 +293,7 @@ local function read_biomes(m, root)
                     if type(x) == "number" and type(y) == "number" and x >= 0 and x < w and y >= 0 and y < h then
                         local i = math.floor(y) * w + math.floor(x)
                         if m.pass[i] then
-                            if keys[task] == nil then count = count + 1; keys[task] = count end
+                            if keys[task] == nil then count = count + 1; keys[task] = count; names[count] = task end
                             if biome[i] == nil then mapped = mapped + 1 end
                             biome[i] = keys[task]
                         end
@@ -289,7 +306,7 @@ local function read_biomes(m, root)
     if not ok or mapped < land / 2 then
         log("biomes not read from the rooms (%s), the turf stands in for them", ok and string.format("%d of %d mainland tiles", mapped, land) or tostring(err))
         for i = 0, m.N - 1 do biome[i] = m.pass[i] and -m.tile[i] or nil end
-        m.biome, m.biomes, m.biome_note = biome, 0, "turf for biomes"
+        m.biome, m.biomes, m.biome_names, m.biome_note = biome, 0, {}, "turf for biomes"
         return
     end
     -- tiles the rooms don't list (set pieces took them) belong with their neighbours
@@ -308,7 +325,7 @@ local function read_biomes(m, root)
     for i = 0, m.N - 1 do
         if m.pass[i] and biome[i] ~= nil then filled = filled + 1 end
     end
-    m.biome, m.biomes = biome, count
+    m.biome, m.biomes, m.biome_names = biome, count, names
     m.biome_note = string.format("%d biomes (rooms list %d of %d mainland tiles, %d after filling)", count, mapped, land, filled)
 end
 
@@ -497,7 +514,20 @@ local function safety(m)
             end
         end
     end
-    m.near15, m.near8, m.boss, m.meteor, m.close = near15, near8, boss, meteor, close
+    local tusk = {}
+    R = WALRUS_CLEAR
+    for _, i in ipairs(m.at["walrus_camp"] or {}) do
+        local x, y = i % m.w, math.floor(i / m.w)
+        for dy = -R, R do
+            for dx = -R, R do
+                local nx, ny = x + dx, y + dy
+                if dx * dx + dy * dy <= R * R and nx >= 0 and nx < m.w and ny >= 0 and ny < m.h then
+                    tusk[ny * m.w + nx] = true
+                end
+            end
+        end
+    end
+    m.near15, m.near8, m.boss, m.meteor, m.close, m.tusk = near15, near8, boss, meteor, close, tusk
 end
 
 ---------------------------------------------------------------------------
@@ -582,6 +612,14 @@ local function choose_ends(m, rng, centre, from, ends_all)
         end
         return true
     end
+    local others = {}   -- the ends of the areas done before this one
+    for k, e in ipairs(ends_all) do others[k] = e end
+    local function off_others(i, gap)
+        for _, e in ipairs(others) do
+            if dist2(m, i, e) < gap * gap then return false end
+        end
+        return true
+    end
     -- the nearest end first: it has the least room to find other ground, so it takes what is
     -- there and the two farther ones look for something else
     local order = { 1, 2, 3 }
@@ -597,7 +635,7 @@ local function choose_ends(m, rng, centre, from, ends_all)
                 local a, b = math.max(4, lo - GROW[g]) * 2, (hi + GROW[g]) * 2
                 for i = 0, m.N - 1 do
                     local d = from[i]
-                    if d ~= nil and d >= a and d <= b and not m.near8[i] and not m.meteor[i]
+                    if d ~= nil and d >= a and d <= b and not m.near15[i] and not m.meteor[i] and not m.tusk[i]
                         and spot_ok(m, i) and free(i) then
                         pool[#pool + 1] = i
                     end
@@ -606,14 +644,16 @@ local function choose_ends(m, rng, centre, from, ends_all)
             end
             return pools[g]
         end
-        -- biomes this area's ends already stand in
-        local used = {}
+        -- biomes this area's ends already stand in, and the turf they stand on
+        local used, used_turf = {}, {}
         for j = 1, k - 1 do
             if m.biome[mine[j]] ~= nil then used[m.biome[mine[j]]] = true end
+            used_turf[m.tile[mine[j]]] = true
         end
-        local function other_biome(i)
+        local function other_ground(i, level)
             local t = m.biome[i]
-            return t ~= nil and not used[t] and square(m, i, PATCH, function(j) return m.biome[j] == t end)
+            return t ~= nil and not used[t] and (level < 2 or not used_turf[m.tile[i]])
+                and square(m, i, PATCH, function(j) return m.biome[j] == t end)
         end
         local function apart(i, gap)
             for j = 1, k - 1 do
@@ -621,22 +661,31 @@ local function choose_ends(m, rng, centre, from, ends_all)
             end
             return true
         end
-        -- the best kind of spot first; for each kind the band, then wider, before settling for less
+        -- Other ground than the area's earlier ends comes first, then keeping away from the other
+        -- areas' ends, then how far inland; for each the band, then wider, before settling for less.
         local pick
-        for _, want in ipairs(WANTS) do
-            if k > 1 or not want[1] then
-                for g = 1, #GROW do
-                    local sub = {}
-                    for _, i in ipairs(pool_of(g)) do
-                        if m.coast[i] >= want[2] and (want[3] < BASE_SAFE or not m.near15[i])
-                            and (not want[1] or other_biome(i)) and (want[4] == 0 or apart(i, want[4])) then
-                            sub[#sub + 1] = i
-                        end
+        local function try(want, gap)
+            for g = 1, #GROW do
+                local sub = {}
+                for _, i in ipairs(pool_of(g)) do
+                    if m.coast[i] >= want[2] and (gap == nil or off_others(i, gap))
+                        and (want[1] == 0 or other_ground(i, want[1])) and (want[3] == 0 or apart(i, want[3])) then
+                        sub[#sub + 1] = i
                     end
-                    if #sub > 0 then pick = sub[rng(#sub)]; break end
+                end
+                if #sub > 0 then return sub[rng(#sub)] end
+            end
+        end
+        local gaps = (#others > 0) and #AREA_GAP or 0
+        for pass = 1, 2 do   -- 1: other ground (not for the area's first end), 2: any ground
+            for a = 1, gaps + 1 do
+                for _, want in ipairs(WANTS) do
+                    if pick == nil and (want[1] > 0) == (pass == 1) and (k > 1 or pass == 2)
+                        and (a > gaps or want[2] >= 3) then
+                        pick = try(want, AREA_GAP[a])
+                    end
                 end
             end
-            if pick then break end
         end
         if pick == nil then return nil end
         mine[k] = pick
@@ -657,7 +706,7 @@ local function choose_ends(m, rng, centre, from, ends_all)
             local d = from[i]
             local t = m.biome[i]
             if d ~= nil and d <= OTHER_REACH * 2 and t ~= nil and t ~= g and dist2(m, i, centre) >= OTHER_MIN * OTHER_MIN
-                and not m.near8[i] and not m.meteor[i] and spot_ok(m, i)
+                and not m.near15[i] and not m.meteor[i] and not m.tusk[i] and spot_ok(m, i)
                 and square(m, i, 3, function(j) return m.biome[j] == t end) then
                 local okgap = true
                 for _, e in ipairs(ends_all) do
@@ -928,36 +977,55 @@ local function plan_nests(m, entities, wormholes)
         end
         if near then moving[#moving + 1] = k else stays[#stays + 1] = k end
     end
-    if #moving == 0 then return {}, {} end
 
-    -- everything that already gives a reason to be somewhere
-    local reasons = tiles_of(m, { "cave_entrance" })
+    -- What already gives a reason to go somewhere: a landmark, a camp, a nest. A wormhole or a
+    -- cave entrance is a way to travel, not a reason, so land that has only those counts as empty.
+    local reasons = {}
     for _, group in ipairs(LANDMARKS) do
         for _, i in ipairs(tiles_of(m, group)) do reasons[#reasons + 1] = i end
     end
-    for _, i in ipairs(wormholes) do
-        local s = snap(m, i)
-        if s then reasons[#reasons + 1] = s end
-    end
     for _, c in ipairs(camps) do reasons[#reasons + 1] = c end
-    for _, k in ipairs(stays) do reasons[#reasons + 1] = nests[k][2] end
 
     local ground = {}
     for _, name in ipairs(NEST_GROUND) do
         if G.WORLD_TILES[name] ~= nil then ground[G.WORLD_TILES[name]] = true end
     end
+    -- how much of each biome is such turf
+    local all, good = {}, {}
+    for i = 0, m.N - 1 do
+        local b = m.pass[i] and m.biome[i]
+        if b then
+            all[b] = (all[b] or 0) + 1
+            if ground[m.tile[i]] then good[b] = (good[b] or 0) + 1 end
+        end
+    end
+    local function off_wormholes(i)
+        for _, e in ipairs(wormholes) do
+            if dist2(m, i, e) < NEST_WORMHOLE * NEST_WORMHOLE then return false end
+        end
+        return true
+    end
     local spots = {}   -- every place a nest could go
     for i = 0, m.N - 1 do
-        if m.pass[i] and ground[m.tile[i]] and not m.near8[i] and not m.meteor[i] and spot_ok(m, i) then spots[#spots + 1] = i end
+        local b = m.biome[i]
+        if m.pass[i] and ground[m.tile[i]] and b ~= nil and (good[b] or 0) >= all[b] * NEST_SHARE and not m.near8[i]
+            and not m.meteor[i] and spot_ok(m, i) and off_wormholes(i) then
+            spots[#spots + 1] = i
+        end
     end
-    local moves, stuck = {}, {}
-    for _, k in ipairs(moving) do
-        local d = walk(m, reasons)
+    -- the spot farthest (walking) from every reason and from the other nests, for nest k
+    local function farthest(k, least)
+        local from = {}
+        for _, i in ipairs(reasons) do from[#from + 1] = i end
+        for j, n in ipairs(nests) do
+            if j ~= k and not n.leaving then from[#from + 1] = n[2] end
+        end
+        local d = walk(m, from)
         local best, bd
         for _, need in ipairs(NEST_GAP) do
             for _, i in ipairs(spots) do
                 local v = d[i]
-                if v ~= nil and (bd == nil or v > bd) and not m.taken[i] then
+                if v ~= nil and v >= least * 2 and (bd == nil or v > bd) and not m.taken[i] then
                     -- apart from the camps and from every other nest where it stands now, moved or
                     -- not; across a river counts too
                     local clear = true
@@ -972,15 +1040,47 @@ local function plan_nests(m, entities, wormholes)
             end
             if best ~= nil then break end
         end
+        return best, bd
+    end
+    local moves, stuck = {}, {}
+    local function move(k, best, bd)
+        moves[#moves + 1] = { nests[k][1], best, nests[k][2], bd / 2 }
+        nests[k][2], nests[k].leaving, nests[k].moved = best, nil, true
+        take(m, best)
+    end
+    for _, k in ipairs(moving) do nests[k].leaving = true end   -- where they stand now holds nothing back
+    for _, k in ipairs(moving) do
+        local best, bd = farthest(k, 0)
         -- no room for this one: it stays, the next may still fit (it stands elsewhere)
         if best ~= nil then
-            moves[#moves + 1] = { nests[k][1], best, nests[k][2], bd / 2 }
-            nests[k][2] = best
-            reasons[#reasons + 1] = best
-            take(m, best)
+            move(k, best, bd)
         else
+            nests[k].leaving = nil
             stuck[#stuck + 1] = nests[k][2]
         end
+    end
+
+    -- Land still far from everything: the nest with the least to itself goes there, one without
+    -- a pond before one with. It must have a landmark, a camp or a nest within NEST_SPARE tiles.
+    for _ = 1, NEST_FILL do
+        local pick, pd
+        for k, n in ipairs(nests) do
+            if not n.moved then
+                local near = math.huge
+                for _, i in ipairs(reasons) do near = math.min(near, dist2(m, n[2], i)) end
+                for j, o in ipairs(nests) do
+                    if j ~= k then near = math.min(near, dist2(m, n[2], o[2])) end
+                end
+                if near < NEST_SPARE * NEST_SPARE then
+                    if n[3] then near = near + NEST_SPARE * NEST_SPARE end
+                    if pd == nil or near < pd then pick, pd = k, near end
+                end
+            end
+        end
+        if pick == nil then break end
+        local best, bd = farthest(pick, NEST_EMPTY)
+        if best == nil then break end
+        move(pick, best, bd)
     end
     return moves, stuck
 end
