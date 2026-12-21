@@ -82,6 +82,45 @@ The rules are flexible; the owner said so.
 
 This matches the owner's description: the community also picks a base by the whole area and by wormholes, not by one set piece.
 
+## Wormhole hubs (2026-12-20 and 21)
+
+**What the owner saw.** On a map with the wormhole pairs drawn, the best base spot is where several wormhole ends leading to different places sit close together. In the world looked at, all four pairs had an end near spawn, so there was one good spot and no other.
+
+**Checked on the 12 test worlds** (a hub is two or more ends leading to different areas within 40 walking tiles of each other): 5 worlds have no hub, 6 have one, 1 has two. The game places 8 wormholes and links them in creation order, so a hub only forms by luck.
+
+**The measuring tool gets two things wrong here.** It counts rings, and Pig King two biomes out passes although he is 145 tiles away on the north edge; walking distance and being on the map's edge match the eye. And its "five base areas" were each the far end of one wormhole into the same hub.
+
+**Tried on the saved worlds, in the data only** (one-off script, not in the repo): the game's wormholes removed, four hubs placed (one by the portal, three where they cut the most walking to landmarks, at least 70 walking tiles apart, on safe ground). Median over the 12 worlds:
+
+| | as generated | four hubs in a loop, 4 pairs | four hubs all linked, 6 pairs |
+|---|---:|---:|---:|
+| baseable land that is a good base spot (mean trip 50 tiles or less) | 14% | 27% | 32% |
+| mean trip from the best base spot | 40 | 33 | 31 |
+| mean trip from a typical spot | 68 | 62 | 58 |
+| land with two or more different places one jump away | 4% | 20% | 25% |
+| farthest landmark from spawn | 204 | 120 | 113 |
+
+Four worlds had no or one good base area as generated; with hubs every world has at least four. Land far from every hub stays poor, so hubs do not remove dead space. A jump counted as 10 tiles; the 15 sanity is not in these figures.
+
+**Astra:** fix the pattern before adding pairs; four hubs in a loop with the existing four pairs; no single star around spawn; no ends on boss arenas or where no base fits; keep the walks between hubs worth making. The figures agree that the pattern gives most of the gain.
+
+**Claude:** six pairs, every hub linked to every other, so anywhere is one jump (15 sanity) where the loop needs two for the opposite hub. The mod must place the ends itself; picking good worlds out of many does not work for players, who generate once.
+
+**Design to build (owner leans to more pairs and mini hubs; not yet told to start):**
+
+- Four hubs, each a clearing with its ends 15 to 25 tiles apart so a base fits between them.
+- One hub near spawn, three far apart on safe ground, pulled toward the far landmarks.
+- Six pairs, each hub linked to the other three. The game's own eight wormholes are removed: 12 wormholes, none placed at random.
+- Done where the game links the markers (`Graph:SwapOutWormholeMarkers`), when every position is known. The one-shot sanity wormholes are left alone.
+
+**The meme (owner).** A meme is something probably bad that changes play in a significant way. Chance 1% per world, rolled from the world's seed.
+
+- One of the normal pairs keeps one end where it is; its other end goes to an ocean island. No extra wormhole. The hub that lost the end has one link fewer.
+- Islands: Moon Quay, Pearl's island, the main Lunar Island (not the archipelago). Equal chances for now; the owner thinks Pearl might deserve slightly more.
+- On Moon Quay the end goes on the island's own ground, never on a dock. If no spot fits on the chosen island, another island is used.
+- A setting to force it (off, 1%, always) so it can be tested, and a line in the server log saying which island.
+- The measuring tool treats islands as unreachable; it marks a meme world and does not score it differently.
+
 ## Scoring biomes before the map exists
 
 **Owner's idea:** rank the biomes and terrain kinds, so a world can be scored from what it was given before any land is placed. An empty forest might be 1 or -1, a mandrake forest with a MacTusk camp a 3.
