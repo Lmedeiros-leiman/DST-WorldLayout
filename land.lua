@@ -576,7 +576,7 @@ local function island_spots(m, test)
     local w = m.w
     local out, least = {}, nil
     for i = 0, m.N - 1 do
-        if test(i) and not m.any[i] and not m.taken[i] and not m.road[i] and not m.meteor[i]
+        if test(i) and not m.any[i] and not m.taken[i] and not m.road[i] and not m.meteor[i] and not m.close[i]
             and test(i - 1) and test(i + 1) and test(i - w) and test(i + w) then
             local n = 0
             for dy = -1, 1 do
@@ -831,7 +831,7 @@ local function plan_nests(m, entities, wormholes)
         local best, bd
         for i = 0, m.N - 1 do
             local v = d[i]
-            if v ~= nil and (bd == nil or v > bd) and ground[m.tile[i]] and not m.near8[i] and spot_ok(m, i) then
+            if v ~= nil and (bd == nil or v > bd) and ground[m.tile[i]] and not m.near8[i] and not m.meteor[i] and spot_ok(m, i) then
                 -- apart from every other nest where it stands now, moved or not; across a river counts too
                 local clear = true
                 for j, n in ipairs(nests) do
@@ -840,11 +840,13 @@ local function plan_nests(m, entities, wormholes)
                 if clear then best, bd = i, v end
             end
         end
-        if best == nil then break end
-        moves[#moves + 1] = { nests[k][1], best, nests[k][2], bd / 2 }
-        nests[k][2] = best
-        reasons[#reasons + 1] = best
-        take(m, best)
+        -- no room for this one: it stays, the next may still fit (it stands elsewhere)
+        if best ~= nil then
+            moves[#moves + 1] = { nests[k][1], best, nests[k][2], bd / 2 }
+            nests[k][2] = best
+            reasons[#reasons + 1] = best
+            take(m, best)
+        end
     end
     return moves
 end

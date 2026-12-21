@@ -288,6 +288,10 @@ for _, nb in ipairs(nests_before) do
         end
         check(name == "GRASS" or name == "FOREST" or name == "DECIDUOUS", "goose nest moved to %d,%d onto %s", x, y, tostring(name))
         check(road_dist(x, y) >= 1.5, "goose nest moved to %d,%d, %.1f tiles from a road", x, y, road_dist(x, y))
+        for _, sp in ipairs(ents.meteorspawner or {}) do
+            local d = math.sqrt((sp.x - e.x) ^ 2 + (sp.z - e.z) ^ 2)
+            check(d > 67, "goose nest moved to %d,%d, %.1f units from a meteor spawner", x, y, d)
+        end
         for _, p in ipairs(root.pairs or {}) do
             for k = 1, 2 do
                 local wx, wy = tile_of(p[k])
