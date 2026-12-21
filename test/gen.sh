@@ -9,7 +9,7 @@
 # 10998 to 11018; give each cluster its own port to run several at once.
 # Test clusters (not in the repo, under $DST_TEST/data/DoNotStarveTogether): P1-P4 medium world,
 # default settings, all options on; R1 ocean_pieces=false, minor_waterlogged=4 (extras only);
-# R2 small world_size, all options on, minor_waterlogged=4.
+# R2 small world_size, all options on, minor_waterlogged=4; W1 as P1 with island_wormhole=100.
 # Exits nonzero if any world timed out (no "Sim paused" within 240 s) or logged a LUA ERROR.
 T=${DST_TEST:-$HOME/.cache/dsttest}; C=$1; n=$2
 stop() {  # SIGTERM this cluster's server, SIGKILL it after 30 s

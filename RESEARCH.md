@@ -202,6 +202,35 @@ Local dedicated server, build 765779, `world_size = "medium"`, `loop = "never"`,
 
 Not tested yet: a generated world played in game (Moon Quay's docks walkable, pirates, Crab King's fight in a bay, Pearl's Scion arena), ARM under box64 timing, and the caves shard (it has no ocean; the hooks do nothing there).
 
+## Wormhole areas and goose nests: `land.lua`
+
+The taskset places 8 `WormholeGrass` set pieces (a 2 by 2 layout holding one `wormhole_MARKER`) into random tasks. `Graph:SwapOutWormholeMarkers` (`map/network.lua`) links the markers two by two in list order. It runs from `Graph:GlobalPostPopulate`, at the very end of generation, after `PopulateOcean` and Moon Quay's docks, with the full entity table (`prefab` to a list of `{x, z}` in world units; tile = `floor(x / 4 + width / 2 + 0.5)`). `land.lua` wraps that function: it rewrites `entities["wormhole_MARKER"]` and the goose nest records, then calls the original. Each part is planned in full under `pcall` before anything changes; a part that fails leaves the game's own entities as they were.
+
+What 12 vanilla worlds showed (medium, measured with `tools/worldeval` on the `world-eval` branch):
+
+- Two or more wormhole ends leading to different places within 40 walking tiles of each other: none in 5 worlds, one such place in 6, two in 1.
+- 4 worlds had 0 or 1 areas good for a base (safe, with destinations in reach).
+- The same worlds with the four linked areas simulated (medians, vanilla then areas): land good for a base 14% then 32%; mean trip from the best base 40 then 31 tiles; farthest landmark from the spawn portal 204 then 113 tiles.
+
+Rules and where the numbers come from:
+
+- Walking distance: 8-connected land tiles of the mainland (the land mass with the spawn portal), 1 per straight step, 1.5 per diagonal.
+- A wormhole jump costs 15 sanity, so three wormholes of one area must lead to three different areas to be worth it; hence every pair of areas linked (6 pairs, 12 wormholes).
+- A meteor shower reaches 60 units, 15 tiles, from its `meteorspawner` (`METEOR_SHOWER_SPAWN_RADIUS`).
+- `map/network` is loaded only when generation starts, after the mods, so `land.lua` requires it before reading `Graph`.
+- The caves shard uses the same function with `wormholeprefab = "tentacle_pillar"`; `land.lua` only acts when it is `"wormhole"`.
+- The plan uses its own random stream (seeded from the world's `SEED`), so the game's random sequence is the same with the option on or off.
+- Goose nests: one `MooseNest` set piece in each of 6 to 8 tasks, 21 to 73 tiles from the nearest other nest in 6 of 12 worlds; the other 6 also had the optional `MooseBreedingTask`, whose room `MooseGooseBreedingGrounds` holds 4 `moose_nesting_ground` together (11 or 12 nests in total).
+- Rare island wormhole spots: a tile of the island's own turf with nothing on it and the island on all four sides, with the fewest things around it; nothing is cleared there. Moon Quay: `MONKEY_GROUND` only. Pearl: the land mass of her house, 5 tiles or more from it. Lunar Island: the biggest land mass off the mainland with Meteor or Pebble Beach turf, 8 tiles from dangers.
+
+### Test results
+
+- `test/land_offline.lua` on 16 saved worlds, four option sets each (defaults; island wormhole forced; island and nests off; wormhole areas off): 64 runs pass. It checks 6 pairs, every end with land on four sides and off the docks, ends 14 tiles apart, the two ends of a pair 30 apart, nothing sharing a wormhole's tile, the island wormhole present when forced and absent when off, nests on land, 20 tiles apart and moved only onto grass, forest or deciduous turf. One of the first 12 worlds needed a second choice of areas (no room for three ends around the first); none fell back to the game's wormholes.
+- 3 worlds generated on the local dedicated server (build 765779), a medium and a small one with defaults and a medium one with the island wormhole forced: the pass ran on every generation attempt (1.6 to 2.2 s each, x86), the saves hold 12 wormholes in 6 pairs on free land tiles, the forced one has an end on Lunar Island, the medium default one has 5 nests moved out of the breeding ground. No Lua error. Their retries (`PANIC: missing required prefab`) named `charlie_stage_post`, `statueglommer` and `junk_pile_big`, as vanilla's do.
+- A saved Uncompromising Mode world (generated without this mod) run through `test/land_offline.lua`: passes, with and without the island wormhole forced.
+
+Not tested yet: played in game (jumping through each pair, the Moon Quay and Pearl ends), a world generated on the server with Uncompromising Mode, ARM under box64 timing.
+
 ## Plan: reject bad layouts
 
 A server-side world-gen mod that scores each generated layout and rerolls bad ones. Vanilla content stays as it is; the mod only filters.

@@ -1,0 +1,834 @@
+-- Land placement: wormhole areas, the rare island wormhole, goose nests spread out.
+--
+-- Vanilla drops 8 wormholes into random biomes and links them two by two in the order they were
+-- made, so where a wormhole leads is luck: most worlds have one place where several of them
+-- meet, or none. This replaces them with 12 wormholes in four areas, every area linked to the
+-- other three, so each area has three wormholes leading to three different parts of the map.
+-- An area is not marked and has no visible centre: its three ends sit at uneven distances
+-- (about 6 to 46 walking tiles from a point nobody sees), and when all three would stand on the
+-- same kind of ground the outermost one goes to the nearest other biome instead.
+--
+-- How: the game turns "wormhole_MARKER" entities into linked wormholes in
+-- Graph:SwapOutWormholeMarkers, at the very end of world generation, two by two in list order.
+-- By then every tile and every entity is known. This file replaces the marker list there and
+-- lets the original function do the linking. If anything doesn't fit (too little land, no room
+-- for an end), the game's own markers are kept untouched.
+--
+-- Rare island wormhole: in one world in a hundred, one of those pairs keeps one end and has the
+-- other moved to Moon Quay (on the island's ground, never a dock), Pearl's island or the main
+-- Lunar Island.
+--
+-- Goose nests: the optional breeding grounds biome puts four nests in one room. Nests closer
+-- than NEST_CLUMP tiles to another are moved, one by one, to the land farthest from every
+-- landmark, wormhole and other nest: a reason to go back there each spring. A nest only goes on
+-- the ground the game itself gives nests (NEST_GROUND), so never into a desert or a swamp.
+
+local G = GLOBAL
+
+local WORMHOLES = GetModConfigData("wormhole_areas")
+local ISLAND = GetModConfigData("island_wormhole") or 0   -- 0 never, 1 one world in 100, 100 always
+local NESTS = GetModConfigData("spread_nests")
+if not (WORMHOLES or NESTS) then
+    return
+end
+-- The game loads map/network (the Graph class) only when generation starts, after mods.
+G.pcall(G.require, "map/network")
+local Graph = G.rawget(G, "Graph")
+if Graph == nil or Graph.SwapOutWormholeMarkers == nil then
+    print("[WorldLayout] land placement off: the game's wormhole linking was not found")
+    return
+end
+
+local AREAS = 4
+local APART = { 70, 50, 35 }  -- walking tiles between two area centres; the next value is tried when four don't fit
+local BANDS = { { 6, 14 }, { 16, 30 }, { 30, 46 } }  -- walking tiles from an area's centre to each of its ends
+local END_GAP = 14         -- tiles between any two wormhole ends
+local BASE_SAFE = 15       -- walking tiles from a dangerous thing: an area centre and its ends
+local END_SAFE = 8         -- the same for an end moved to another biome (and for a goose nest)
+local BOSS_CLEAR = 35      -- walking tiles from the worst dangers to an area centre
+local METEOR_REACH = 15    -- tiles a meteor shower reaches from its spawner (METEOR_SHOWER_SPAWN_RADIUS 60 units)
+local OTHER_MIN = 22       -- an end moved to another biome: at least this far from the area's centre
+local OTHER_REACH = 110    -- and at most this many walking tiles from it
+local OTHER_POOL = 60      -- it is picked among this many spots nearest to where it stood
+local ISLAND_CHANCE = 0.01
+local NEST_CLUMP = 20      -- nests nearer than this to another nest are moved
+local NEST_GROUND = { "GRASS", "FOREST", "DECIDUOUS" }
+local RETRIES = 4          -- area centres given up on (no room for their ends) before the game's wormholes are kept
+local BAN = 15             -- tiles around such a centre that the next try leaves out
+local SNAP = 6             -- tiles: an entity standing on water counts from the land this close to it
+
+-- what a spot may be cleared of: plants and loose things that grow or lie everywhere. Anything
+-- else within two tiles rules the spot out.
+local CLUTTER = {}
+for _, p in ipairs({
+    "evergreen", "evergreen_sparse", "evergreen_normal", "evergreen_tall", "evergreen_short", "deciduoustree",
+    "twiggytree", "marsh_tree", "grass", "sapling", "twigs", "flint", "rocks", "cutgrass", "flower", "flower_evil",
+    "berrybush", "berrybush2", "berrybush_juicy", "marsh_bush", "fireflies", "red_mushroom", "green_mushroom",
+    "blue_mushroom", "carrot_planted", "cactus", "oasis_cactus", "houndbone", "rock1", "rock2", "rock_flintless",
+    "rock_moon", "rock_ice", "goldnugget", "succulent_plant", "marbletree", "burntground_faded", "scorchedground",
+    "driftwood_log", "driftwood_small1", "driftwood_small2", "seashell", "moon_tree", "sapling_moon",
+    "rock_avocado_bush", "moonglass_rock", "bullkelp_beachedroot", "dead_sea_bones",
+}) do CLUTTER[p] = true end
+
+-- dangers a base (and a wormhole end) keeps away from, and the worst of them
+local DANGER = { "wasphive", "spiderden", "moonspiderden", "mermhouse", "tentacle", "knight", "bishop", "rook",
+    "moose_nesting_ground", "houndmound", "walrus_camp", "dragonfly_spawner",
+    -- Uncompromising Mode
+    "um_scorpionhole", "hoodedtrapdoor", "trapdoorspawner", "snapdragon", "giant_tree_infested", "widowwebspawner" }
+local BOSS = { "houndmound", "walrus_camp", "dragonfly_spawner", "widowwebspawner" }
+
+-- places players travel to; areas are put where they cut the most walking to these. One entry
+-- is one destination: prefabs listed together count once, by whichever stands nearest.
+local LANDMARKS = { { "pigking" }, { "oasislake" }, { "antlion_spawner" }, { "moonbase" }, { "critterlab" },
+    { "statueglommer" }, { "resurrectionstone" }, { "mandrake_planted" },
+    { "sculpture_rook", "sculpture_knight", "sculpture_bishop" }, { "terrariumchest" }, { "charlie_stage_post" },
+    { "junk_pile_big" }, { "statueharp_hedgespawner" }, { "beequeenhive" }, { "dragonfly_spawner" },
+    { "storage_robot" }, { "balatro_machine" }, { "multiplayer_portal" },
+    -- Uncompromising Mode
+    { "widowwebspawner" }, { "veteranshrine" }, { "wixie_clock", "wixie_piano", "wixie_wardrobe" } }
+
+local LINKS = { { 1, 2 }, { 1, 3 }, { 1, 4 }, { 2, 3 }, { 2, 4 }, { 3, 4 } }
+
+local function log(...)
+    print("[WorldLayout] " .. string.format(...))
+end
+
+-- own random numbers, from the world's seed: the same seed gives the same layout, and the game's
+-- own random stream is left as it was
+local function make_rng(seed)
+    local s = (math.floor(math.abs(seed)) % 2147483646) + 1
+    for _ = 1, 4 do s = (s * 48271) % 2147483647 end
+    return function(n)
+        s = (s * 48271) % 2147483647
+        local u = (s - 1) / 2147483646
+        if n then return math.min(n, math.floor(u * n) + 1) end
+        return u
+    end
+end
+
+---------------------------------------------------------------------------
+-- The finished map
+---------------------------------------------------------------------------
+
+local function read_map(entities, w, h)
+    local ws = G.WorldSim
+    local N = w * h
+    local tile, land = {}, {}
+    for y = 0, h - 1 do
+        for x = 0, w - 1 do
+            local t = ws:GetTile(x, y)
+            tile[y * w + x] = t
+            land[y * w + x] = G.IsLandTile(t) and true or false
+        end
+    end
+
+    -- land masses (8-connected), biggest first
+    local comp, sizes = {}, {}
+    for s = 0, N - 1 do
+        if land[s] and comp[s] == nil then
+            local c = #sizes + 1
+            local q, qh = { s }, 1
+            comp[s] = c
+            while qh <= #q do
+                local i = q[qh]; qh = qh + 1
+                local x = i % w
+                for dy = -1, 1 do
+                    for dx = -1, 1 do
+                        local nx = x + dx
+                        local j = i + dy * w + dx
+                        if nx >= 0 and nx < w and land[j] and comp[j] == nil then comp[j] = c; q[#q + 1] = j end
+                    end
+                end
+            end
+            sizes[c] = #q
+        end
+    end
+    local main = 0
+    for c, n in ipairs(sizes) do if main == 0 or n > sizes[main] then main = c end end
+
+    local m = { w = w, h = h, N = N, tile = tile, land = land, comp = comp, sizes = sizes, main = main }
+
+    -- mainland tiles, the only ones walked
+    local pass = {}
+    for i = 0, N - 1 do pass[i] = comp[i] == main end
+    m.pass = pass
+
+    -- tiles holding something that must not be built over, and where each prefab stands
+    local hard, any, at = {}, {}, {}
+    for prefab, list in pairs(entities) do
+        if type(list) == "table" and prefab ~= "wormhole_MARKER" then
+            local tiles = {}
+            for _, e in ipairs(list) do
+                if type(e) == "table" and e.x and e.z then
+                    local tx = math.floor(e.x / 4 + w / 2 + 0.5)
+                    local ty = math.floor(e.z / 4 + h / 2 + 0.5)
+                    if tx >= 0 and tx < w and ty >= 0 and ty < h then
+                        tiles[#tiles + 1] = ty * w + tx
+                        any[ty * w + tx] = true
+                        if not CLUTTER[prefab] then hard[ty * w + tx] = true end
+                    end
+                end
+            end
+            at[prefab] = tiles
+        end
+    end
+    m.hard, m.any, m.at = hard, any, at
+    return m
+end
+
+-- the walkable tile at or nearest to tile i, or nil
+local function snap(m, i)
+    if m.pass[i] then return i end
+    local w, x, y = m.w, i % m.w, math.floor(i / m.w)
+    local best, bd
+    for dy = -SNAP, SNAP do
+        for dx = -SNAP, SNAP do
+            local nx, ny = x + dx, y + dy
+            if nx >= 0 and nx < w and ny >= 0 and ny < m.h and m.pass[ny * w + nx] then
+                local d = dx * dx + dy * dy
+                if bd == nil or d < bd then best, bd = ny * w + nx, d end
+            end
+        end
+    end
+    return best
+end
+
+local function tiles_of(m, prefabs)
+    local out = {}
+    for _, p in ipairs(prefabs) do
+        for _, i in ipairs(m.at[p] or {}) do
+            local s = snap(m, i)
+            if s then out[#out + 1] = s end
+        end
+    end
+    return out
+end
+
+-- Walking distance over the mainland from the nearest source, in half tiles: a straight step
+-- costs 2, a diagonal one 3. limit is in tiles. Tiles out of reach are absent.
+local function walk(m, sources, limit)
+    local w, pass = m.w, m.pass
+    local lim = limit and limit * 2 or math.huge
+    local d, buckets, top = {}, {}, 0
+    local b0 = {}
+    for _, i in ipairs(sources) do
+        if pass[i] and d[i] == nil then d[i] = 0; b0[#b0 + 1] = i end
+    end
+    buckets[0] = b0
+    local c = 0
+    while c <= top do
+        local b = buckets[c]
+        if b then
+            buckets[c] = nil
+            for k = 1, #b do
+                local i = b[k]
+                if d[i] == c then
+                    local x = i % w
+                    for dy = -1, 1 do
+                        for dx = -1, 1 do
+                            if dx ~= 0 or dy ~= 0 then
+                                local nx = x + dx
+                                local j = i + dy * w + dx
+                                if nx >= 0 and nx < w and pass[j] then
+                                    local nc = c + ((dx ~= 0 and dy ~= 0) and 3 or 2)
+                                    local dj = d[j]
+                                    if nc <= lim and (dj == nil or nc < dj) then
+                                        d[j] = nc
+                                        local nb = buckets[nc]
+                                        if nb == nil then nb = {}; buckets[nc] = nb end
+                                        nb[#nb + 1] = j
+                                        if nc > top then top = nc end
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        c = c + 1
+    end
+    return d
+end
+
+-- every tile of the r-square around i passes test(j)
+local function square(m, i, r, test)
+    local w, x, y = m.w, i % m.w, math.floor(i / m.w)
+    if x < r or x >= w - r or y < r or y >= m.h - r then return false end
+    for dy = -r, r do
+        for dx = -r, r do
+            if not test(i + dy * w + dx) then return false end
+        end
+    end
+    return true
+end
+
+local function dist2(m, a, b)
+    local w = m.w
+    local dx, dy = a % w - b % w, math.floor(a / w) - math.floor(b / w)
+    return dx * dx + dy * dy
+end
+
+-- A spot something can be put on: the mainland around it, nothing that matters within two tiles.
+-- Plants and loose things on its own 3x3 are removed when it is used (clear_spots).
+local function spot_ok(m, i)
+    local c = m.comp[i]
+    return c ~= nil and not m.taken[i] and m.tile[i] ~= m.ROAD
+        and square(m, i, 1, function(j) return m.comp[j] == c end)
+        and square(m, i, 2, function(j) return not m.hard[j] end)
+end
+
+-- keep: nothing is cleared there (islands)
+local function take(m, i, keep)
+    local w = m.w
+    for dy = -2, 2 do
+        for dx = -2, 2 do m.taken[i + dy * w + dx] = true end
+    end
+    if not keep then m.cleared[#m.cleared + 1] = i end
+end
+
+-- remove the plants and loose things standing on the 3x3 of every spot used
+local function clear_spots(m, entities, spots)
+    local w, h = m.w, m.h
+    local own = {}
+    for _, i in ipairs(spots) do
+        for dy = -1, 1 do
+            for dx = -1, 1 do own[i + dy * w + dx] = true end
+        end
+    end
+    local removed = 0
+    for prefab, list in pairs(entities) do
+        if CLUTTER[prefab] and type(list) == "table" then
+            for k = #list, 1, -1 do
+                local e = list[k]
+                if type(e) == "table" and e.x and e.z then
+                    local tx = math.floor(e.x / 4 + w / 2 + 0.5)
+                    local ty = math.floor(e.z / 4 + h / 2 + 0.5)
+                    if own[ty * w + tx] then table.remove(list, k); removed = removed + 1 end
+                end
+            end
+        end
+    end
+    return removed
+end
+
+local function world_xz(m, i)
+    return (i % m.w - m.w / 2) * 4, (math.floor(i / m.w) - m.h / 2) * 4
+end
+
+local function ground_name(t)
+    for k, v in pairs(G.WORLD_TILES) do
+        if v == t then return k end
+    end
+    return tostring(t)
+end
+
+local function where(m, i)
+    return string.format("%d,%d (%s)", i % m.w, math.floor(i / m.w), ground_name(m.tile[i]))
+end
+
+---------------------------------------------------------------------------
+-- Safety masks
+---------------------------------------------------------------------------
+
+local function safety(m)
+    local danger = tiles_of(m, DANGER)
+    local near15 = walk(m, danger, BASE_SAFE)
+    local near8 = walk(m, danger, END_SAFE)
+    local boss = walk(m, tiles_of(m, BOSS), BOSS_CLEAR)
+    local meteor = {}
+    local R = METEOR_REACH
+    for _, i in ipairs(m.at["meteorspawner"] or {}) do
+        local x, y = i % m.w, math.floor(i / m.w)
+        for dy = -R, R do
+            for dx = -R, R do
+                local nx, ny = x + dx, y + dy
+                if dx * dx + dy * dy <= R * R and nx >= 0 and nx < m.w and ny >= 0 and ny < m.h then
+                    meteor[ny * m.w + nx] = true
+                end
+            end
+        end
+    end
+    m.near15, m.near8, m.boss, m.meteor = near15, near8, boss, meteor
+end
+
+---------------------------------------------------------------------------
+-- Wormhole areas
+---------------------------------------------------------------------------
+
+-- Area centres: one by the portal, the others where they cut the most walking to landmarks,
+-- at least `apart` walking tiles from each other. Returns the centres and each one's walk map.
+local function choose_centres(m, apart)
+    local w = m.w
+    local spawn
+    for _, p in ipairs({ "multiplayer_portal", "spawnpoint_multiplayer", "spawnpoint_master" }) do
+        local t = m.at[p]
+        if t and t[1] then spawn = snap(m, t[1]) end
+        if spawn then break end
+    end
+    if spawn == nil then return nil, "no spawn point on the mainland" end
+
+    -- a centre is a place a base could stand: 5x5 of mainland, away from dangers, bosses and meteors
+    local ok = {}
+    local from_spawn = walk(m, { spawn })
+    for i = 0, m.N - 1 do
+        if m.pass[i] and from_spawn[i] and not m.near15[i] and not m.boss[i] and not m.meteor[i]
+            and not m.banned[i] and square(m, i, 2, function(j) return m.pass[j] end) then
+            ok[#ok + 1] = i
+        end
+    end
+    if #ok == 0 then return nil, "no land a base could stand on" end
+
+    local maps = {}
+    for _, group in ipairs(LANDMARKS) do
+        local src = tiles_of(m, group)
+        if #src > 0 then maps[#maps + 1] = walk(m, src) end
+    end
+
+    local first, fd
+    for _, i in ipairs(ok) do
+        if fd == nil or from_spawn[i] < fd then first, fd = i, from_spawn[i] end
+    end
+    local centres, away = { first }, { from_spawn }
+    if first ~= spawn then away[1] = walk(m, { first }) end
+    local current = {}
+    for k, d in ipairs(maps) do current[k] = d[first] end
+
+    while #centres < AREAS do
+        local best, bg, far, fdist = nil, 0, nil, -1
+        for _, i in ipairs(ok) do
+            local nearest = math.huge
+            for _, a in ipairs(away) do
+                local v = a[i]
+                if v == nil then nearest = -1; break end
+                if v < nearest then nearest = v end
+            end
+            if nearest >= apart * 2 then
+                local g = 0
+                for k, d in ipairs(maps) do
+                    local c, v = current[k], d[i]
+                    if c ~= nil and v ~= nil and v < c then g = g + (c - v) end
+                end
+                if g > bg then best, bg = i, g end
+                if nearest > fdist then far, fdist = i, nearest end
+            end
+        end
+        local pick = best or far   -- nothing left to bring closer: spread out instead
+        if pick == nil then return nil, string.format("only %d areas fit %d tiles apart", #centres, apart) end
+        centres[#centres + 1] = pick
+        away[#away + 1] = walk(m, { pick })
+        for k, d in ipairs(maps) do
+            local v = d[pick]
+            if v ~= nil and (current[k] == nil or v < current[k]) then current[k] = v end
+        end
+    end
+    return centres, away
+end
+
+-- The three ends of one area. from: walk map from its centre. ends_all: every end chosen so far.
+local function choose_ends(m, rng, centre, from, ends_all)
+    local function free(i)
+        for _, e in ipairs(ends_all) do
+            if dist2(m, i, e) < END_GAP * END_GAP then return false end
+        end
+        return true
+    end
+    local order = { 1, 2, 3 }
+    for k = 3, 2, -1 do
+        local j = rng(k)
+        order[k], order[j] = order[j], order[k]
+    end
+    local mine = {}
+    for k = 1, 3 do
+        local lo, hi = BANDS[order[k]][1], BANDS[order[k]][2]
+        local pick
+        -- the band first, then wider, before giving up
+        for _, grow in ipairs({ 0, 8, 16 }) do
+            local pool = {}
+            local a, b = math.max(4, lo - grow) * 2, (hi + grow) * 2
+            for i = 0, m.N - 1 do
+                local d = from[i]
+                if d ~= nil and d >= a and d <= b and not m.near15[i] and not m.meteor[i]
+                    and spot_ok(m, i) and free(i) then
+                    pool[#pool + 1] = i
+                end
+            end
+            if #pool > 0 then pick = pool[rng(#pool)]; break end
+        end
+        if pick == nil then return nil end
+        mine[k] = pick
+        ends_all[#ends_all + 1] = pick
+        take(m, pick)
+    end
+
+    -- all three on one kind of ground: the outermost goes to the nearest other biome
+    local g = m.tile[mine[1]]
+    if m.tile[mine[2]] == g and m.tile[mine[3]] == g then
+        local far = 1
+        for k = 2, 3 do
+            if from[mine[k]] > from[mine[far]] then far = k end
+        end
+        local old = mine[far]
+        local pool = {}
+        for i = 0, m.N - 1 do
+            local d = from[i]
+            local t = m.tile[i]
+            if d ~= nil and d <= OTHER_REACH * 2 and t ~= g and dist2(m, i, centre) >= OTHER_MIN * OTHER_MIN
+                and not m.near8[i] and not m.meteor[i] and spot_ok(m, i)
+                and square(m, i, 3, function(j) return m.tile[j] == t end) then
+                local okgap = true
+                for _, e in ipairs(ends_all) do
+                    if e ~= old and dist2(m, i, e) < END_GAP * END_GAP then okgap = false; break end
+                end
+                if okgap then pool[#pool + 1] = { i, dist2(m, i, old) } end
+            end
+        end
+        if #pool > 0 then
+            table.sort(pool, function(a, b)
+                if a[2] ~= b[2] then return a[2] < b[2] end
+                return a[1] < b[1]
+            end)
+            local new = pool[rng(math.min(#pool, OTHER_POOL))][1]
+            mine[far] = new
+            for k, e in ipairs(ends_all) do
+                if e == old then ends_all[k] = new end
+            end
+            for k, e in ipairs(m.cleared) do
+                if e == old then table.remove(m.cleared, k); break end
+            end
+            take(m, new)
+        end
+    end
+    return mine
+end
+
+---------------------------------------------------------------------------
+-- The rare island wormhole
+---------------------------------------------------------------------------
+
+-- Spots on an island. Islands are small and full, and nothing on them is cleared: a spot is a
+-- tile of the island's own ground with nothing on it and island on its four sides. The spots
+-- with the fewest things on the tiles around them are returned.
+local function island_spots(m, test)
+    local w = m.w
+    local out, least = {}, nil
+    for i = 0, m.N - 1 do
+        if test(i) and not m.any[i] and not m.taken[i]
+            and test(i - 1) and test(i + 1) and test(i - w) and test(i + w) then
+            local n = 0
+            for dy = -1, 1 do
+                for dx = -1, 1 do
+                    if m.any[i + dy * w + dx] then n = n + 1 end
+                end
+            end
+            if least == nil or n < least then out, least = {}, n end
+            if n == least then out[#out + 1] = i end
+        end
+    end
+    return out
+end
+
+local function islands(m)
+    local T = G.WORLD_TILES
+    local list = {}
+
+    -- Moon Quay: the island's own ground only, so never a dock
+    if T.MONKEY_GROUND ~= nil then
+        list[#list + 1] = { name = "Moon Quay", spots = function()
+            return island_spots(m, function(j) return m.tile[j] == T.MONKEY_GROUND end)
+        end }
+    end
+
+    -- Pearl's island: the land mass her house stands on, a few tiles from the house
+    local house = (m.at["hermithouse_construction1"] or {})[1] or (m.at["hermithouse"] or {})[1]
+    local pearl
+    if house ~= nil then
+        local w = m.w
+        local best, bd
+        for dy = -3, 3 do
+            for dx = -3, 3 do
+                local j = house + dy * w + dx
+                local c = m.comp[j]
+                if c ~= nil and c ~= m.main and (bd == nil or dx * dx + dy * dy < bd) then best, bd = c, dx * dx + dy * dy end
+            end
+        end
+        pearl = best
+        if pearl ~= nil then
+            list[#list + 1] = { name = "Pearl's island", spots = function()
+                return island_spots(m, function(j) return m.comp[j] == pearl and dist2(m, j, house) >= 25 end)
+            end }
+        end
+    end
+
+    -- the main Lunar Island: the biggest land mass off the mainland with Meteor or Pebble Beach
+    -- turf, Pearl's island (also Pebble Beach) left out. The archipelago's islets are smaller.
+    local lunar, ln = nil, 0
+    local seen = {}
+    for i = 0, m.N - 1 do
+        local c = m.comp[i]
+        if c ~= nil and c ~= m.main and c ~= pearl and not seen[c] and (m.tile[i] == T.METEOR or m.tile[i] == T.PEBBLEBEACH) then
+            seen[c] = true
+            if m.sizes[c] > ln then lunar, ln = c, m.sizes[c] end
+        end
+    end
+    if lunar ~= nil then
+        local danger = {}
+        for _, p in ipairs(DANGER) do
+            for _, i in ipairs(m.at[p] or {}) do danger[#danger + 1] = i end
+        end
+        list[#list + 1] = { name = "Lunar Island", spots = function()
+            local near = {}
+            local R = END_SAFE
+            for _, d in ipairs(danger) do
+                if m.comp[d] == lunar then
+                    for dy = -R, R do
+                        for dx = -R, R do near[d + dy * m.w + dx] = true end
+                    end
+                end
+            end
+            return island_spots(m, function(j) return m.comp[j] == lunar and not near[j] end)
+        end }
+    end
+    return list
+end
+
+-- Returns the pair index, which of its ends moved, the island's name and the spot; or nil.
+local function island_wormhole(m, rng, roll, pairs_)
+    local pair, side = rng(#pairs_), rng(2)
+    local list = islands(m)
+    for k = #list, 2, -1 do
+        local j = rng(k)
+        list[k], list[j] = list[j], list[k]
+    end
+    if not (ISLAND >= 100 or (ISLAND > 0 and roll < ISLAND_CHANCE)) then return nil end
+    for _, isl in ipairs(list) do
+        local spots = isl.spots()
+        if #spots > 0 then
+            return pair, side, isl.name, spots[rng(#spots)]
+        end
+        log("island wormhole: no room on %s", isl.name)
+    end
+    return nil
+end
+
+---------------------------------------------------------------------------
+-- The two passes
+---------------------------------------------------------------------------
+
+-- Plans the wormholes. Returns the new marker list and the tiles to clear, or nil and why not.
+local function plan_wormholes(m, rng)
+    local centres, away, ends, why
+    for try = 0, RETRIES do
+        centres = nil
+        for _, apart in ipairs(APART) do
+            centres, away = choose_centres(m, apart)
+            if centres then
+                if apart ~= APART[1] then log("wormhole areas: centres %d tiles apart (less land than usual)", apart) end
+                break
+            end
+            why = away
+        end
+        if centres == nil then return nil, why end
+
+        ends = {}
+        local ends_all, failed = {}, nil
+        m.taken, m.cleared = {}, {}
+        for a = 1, AREAS do
+            ends[a] = choose_ends(m, rng, centres[a], away[a], ends_all)
+            if ends[a] == nil then failed = centres[a]; break end
+        end
+        if failed == nil then break end
+        -- no room for three ends there: leave that place out and choose again
+        why = string.format("no room for three ends around %s", where(m, failed))
+        ends = nil
+        local fx, fy = failed % m.w, math.floor(failed / m.w)
+        for dy = -BAN, BAN do
+            for dx = -BAN, BAN do
+                local nx, ny = fx + dx, fy + dy
+                if nx >= 0 and nx < m.w and ny >= 0 and ny < m.h then m.banned[ny * m.w + nx] = true end
+            end
+        end
+        if try < RETRIES then log("wormhole areas: %s, choosing again", why) end
+    end
+    if ends == nil then return nil, why end
+
+    -- Which of an area's ends leads to which other area: the choice whose shortest pair is the
+    -- longest, so no wormhole is a hop next door.
+    local PERMS = { { 1, 2, 3 }, { 1, 3, 2 }, { 2, 1, 3 }, { 2, 3, 1 }, { 3, 1, 2 }, { 3, 2, 1 } }
+    local slot = { {}, {}, {}, {} }   -- slot[a][b]: which of a's three links goes to b
+    for a = 1, AREAS do
+        local n = 0
+        for b = 1, AREAS do
+            if b ~= a then n = n + 1; slot[a][b] = n end
+        end
+    end
+    local best, bmin = nil, -1
+    for p1 = 1, 6 do for p2 = 1, 6 do for p3 = 1, 6 do for p4 = 1, 6 do
+        local perm = { PERMS[p1], PERMS[p2], PERMS[p3], PERMS[p4] }
+        local shortest = math.huge
+        for _, l in ipairs(LINKS) do
+            local a, b = l[1], l[2]
+            local d = dist2(m, ends[a][perm[a][slot[a][b]]], ends[b][perm[b][slot[b][a]]])
+            if d < shortest then shortest = d end
+        end
+        if shortest > bmin then best, bmin = perm, shortest end
+    end end end end
+    local pairs_ = {}
+    for _, l in ipairs(LINKS) do
+        local a, b = l[1], l[2]
+        pairs_[#pairs_ + 1] = { ends[a][best[a][slot[a][b]]], ends[b][best[b][slot[b][a]]] }
+    end
+
+    local roll = rng()
+    local pair, side, name, spot = island_wormhole(m, rng, roll, pairs_)
+    if pair ~= nil then
+        local old = pairs_[pair][side]
+        for k, e in ipairs(m.cleared) do
+            if e == old then table.remove(m.cleared, k); break end
+        end
+        pairs_[pair][side] = spot
+        take(m, spot, true)
+        log("island wormhole: pair %s now leads to %s at %s", string.char(64 + pair), name, where(m, spot))
+    end
+
+    for k, p in ipairs(pairs_) do
+        log("wormhole pair %s: %s <-> %s", string.char(64 + k), where(m, p[1]), where(m, p[2]))
+    end
+    return pairs_
+end
+
+-- Plans the goose nests. Returns { { nest record, new tile } } for the nests to move.
+local function plan_nests(m, entities, wormholes)
+    local list = entities["moose_nesting_ground"]
+    if type(list) ~= "table" or #list < 2 then return {} end
+    local w, h = m.w, m.h
+    local kept, moving = {}, {}
+    for _, e in ipairs(list) do
+        if type(e) == "table" and e.x and e.z then
+            local i = math.floor(e.z / 4 + h / 2 + 0.5) * w + math.floor(e.x / 4 + w / 2 + 0.5)
+            local s = snap(m, i)
+            if s ~= nil then
+                local clump = false
+                for _, k in ipairs(kept) do
+                    if dist2(m, s, k) < NEST_CLUMP * NEST_CLUMP then clump = true; break end
+                end
+                if clump then moving[#moving + 1] = { e, s } else kept[#kept + 1] = s end
+            end
+        end
+    end
+    if #moving == 0 then return {} end
+
+    -- everything that already gives a reason to be somewhere
+    local reasons = tiles_of(m, { "cave_entrance" })
+    for _, group in ipairs(LANDMARKS) do
+        for _, i in ipairs(tiles_of(m, group)) do reasons[#reasons + 1] = i end
+    end
+    for _, i in ipairs(wormholes) do
+        local s = snap(m, i)
+        if s then reasons[#reasons + 1] = s end
+    end
+    for _, i in ipairs(kept) do reasons[#reasons + 1] = i end
+
+    local ground = {}
+    for _, name in ipairs(NEST_GROUND) do
+        if G.WORLD_TILES[name] ~= nil then ground[G.WORLD_TILES[name]] = true end
+    end
+    local moves = {}
+    for _, mv in ipairs(moving) do
+        local d = walk(m, reasons)
+        local best, bd
+        for i = 0, m.N - 1 do
+            local v = d[i]
+            if v ~= nil and (bd == nil or v > bd) and ground[m.tile[i]] and not m.near8[i] and spot_ok(m, i) then
+                -- across a river counts as near too
+                local clear = true
+                for _, k in ipairs(kept) do
+                    if dist2(m, i, k) < NEST_CLUMP * NEST_CLUMP then clear = false; break end
+                end
+                if clear then best, bd = i, v end
+            end
+        end
+        if best == nil then break end
+        moves[#moves + 1] = { mv[1], best, mv[2], bd / 2 }
+        reasons[#reasons + 1] = best
+        kept[#kept + 1] = best
+        take(m, best)
+    end
+    return moves
+end
+
+local function land_pass(root, entities, width, height)
+    local markers = entities["wormhole_MARKER"]
+    local do_wormholes = WORMHOLES and root.wormholeprefab == "wormhole" and type(markers) == "table" and #markers >= 2
+    local do_nests = NESTS and type(entities["moose_nesting_ground"]) == "table"
+    if not (do_wormholes or do_nests) then return end
+
+    local t0 = G.os and G.os.clock and G.os.clock() or nil
+    local m = read_map(entities, width, height)
+    m.ROAD = G.WORLD_TILES.ROAD
+    m.taken, m.cleared, m.banned = {}, {}, {}
+    if m.main == 0 then return end
+    safety(m)
+    local seed = G.tonumber(G.rawget(G, "SEED")) or math.random(1, 2147483646)
+    local rng = make_rng(seed + 7919)
+
+    log("options: wormhole_areas=%s island_wormhole=%s spread_nests=%s", tostring(WORMHOLES), tostring(ISLAND), tostring(NESTS))
+
+    -- Each part is planned whole before anything is changed, so a part that fails or errors
+    -- leaves the game's own placement as it was.
+    local ends = {}
+    local pairs_
+    if do_wormholes then
+        local ok, r, why = G.pcall(plan_wormholes, m, rng)
+        if ok and r ~= nil then
+            pairs_ = r
+        else
+            log("wormhole areas: the game's own wormholes kept (%s)", tostring(ok and why or r))
+            m.taken, m.cleared = {}, {}
+        end
+    end
+    if pairs_ ~= nil then
+        local new = {}
+        for _, p in ipairs(pairs_) do
+            for k = 1, 2 do
+                local x, z = world_xz(m, p[k])
+                new[#new + 1] = { x = x, z = z }
+                ends[#ends + 1] = p[k]
+            end
+        end
+        entities["wormhole_MARKER"] = new
+        log("wormhole areas: %d areas, %d pairs in place of the game's %d wormholes", AREAS, #pairs_, #markers)
+    elseif type(markers) == "table" then
+        for _, e in ipairs(markers) do
+            if type(e) == "table" and e.x and e.z then
+                ends[#ends + 1] = math.floor(e.z / 4 + height / 2 + 0.5) * width + math.floor(e.x / 4 + width / 2 + 0.5)
+            end
+        end
+    end
+
+    if do_nests then
+        local before = #m.cleared
+        local ok, moves = G.pcall(plan_nests, m, entities, ends)
+        if ok then
+            for _, mv in ipairs(moves) do
+                local x, z = world_xz(m, mv[2])
+                mv[1].x, mv[1].z = x, z
+                log("goose nest moved from %s to %s, %d tiles from anything", where(m, mv[3]), where(m, mv[2]), mv[4])
+            end
+        else
+            log("goose nests: left where they were (%s)", tostring(moves))
+            for k = #m.cleared, before + 1, -1 do m.cleared[k] = nil end
+        end
+    end
+
+    local removed = clear_spots(m, entities, m.cleared)
+    if removed > 0 then log("cleared %d plants and loose things from %d spots", removed, #m.cleared) end
+    if t0 then log("land pass took %.1f s", G.os.clock() - t0) end
+end
+
+local vanilla_swap = Graph.SwapOutWormholeMarkers
+Graph.SwapOutWormholeMarkers = function(self, entities, width, height, ...)
+    local ok, err = G.pcall(land_pass, self, entities, width, height)
+    if not ok then log("error in the land pass: %s", tostring(err)) end
+    return vanilla_swap(self, entities, width, height, ...)
+end

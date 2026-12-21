@@ -16,7 +16,17 @@ A Don't Starve Together server mod, named "Good World Gen tweaks" in game. Playe
 
 **Things in the open ocean** (option). With those pieces moved next to land, the open sea is emptier. The mod fills its emptiest stretches (at least 18 tiles from land, the map's edge, the ship graveyard, any set piece and any landmark, 36 tiles apart, up to 14 plus the small forests below) with vanilla pieces: ocean monuments (a sunken chest among sea stacks), abandoned boats (a wreck with a treasure chest and fishing gear), salt ponds and barnacle patches (Klei's `waterplant1`/`waterplant2` layouts, which ship with the game but no vanilla room uses). The emptiest spots go first to small Waterlogged forests (option, 3 by default, on top of the 14; vanilla's smaller `Waterlogged2`/`3`/`4` layouts), so besides the giant forest a few minor ones sit out in the open sea. Pieces go out biggest first (small forests, then salt ponds, then the smaller pieces), so a chest or a wreck never takes room a bigger piece needed. The first small forest takes the emptiest spot; each next one takes the empty spot farthest from the others, so they scatter over the map. The extras go in after vanilla's ocean blend, so the water under each one is put back as it was (no square patch of another depth), and the water around a small forest's or salt pond's turf gets shallows like vanilla's: coastal at its edge, swell a few tiles out, with a wandering edge.
 
-A piece that doesn't fit, or fails to place, is left to vanilla. A world whose ocean doesn't have a piece (the classic task set) doesn't get it.
+**Wormhole areas** (option). Vanilla drops 8 wormholes into random biomes and links them two by two in the order they were made, so where a wormhole leads is luck: most worlds have one place where several of them meet, or none. The mod replaces them with 12 wormholes in four areas of the mainland. Every area has three wormholes, one to each of the other areas, so from any of the four you reach any other in one jump.
+
+- The first area is the safe spot nearest the spawn portal. The other three go where they cut the most walking to the places players travel to (Pig King, the Oasis, Dragonfly, the Moon Stone and so on), at least 70 walking tiles apart (50, then 35, on a small mainland).
+- An area isn't marked and has no visible centre. Its three wormholes sit at uneven distances (6 to 14, 16 to 30 and 30 to 46 walking tiles from a point nobody sees), at least 14 tiles from any other wormhole. When all three would stand on the same kind of ground, the outermost one goes to the nearest other biome.
+- No wormhole within 15 walking tiles of a spider den, a hound mound, a MacTusk camp, a chess piece, a goose nest and the like (8 for the one moved to another biome), and none inside a meteor field. An area's centre also keeps 35 from hound mounds, MacTusk camps and Dragonfly.
+- A wormhole goes on a free tile with land on every side, off the roads. Trees, grass, rocks and other common things in the 3 by 3 tiles around it are removed; anything else within two tiles rules the spot out.
+- **Rare island wormhole** (option, one world in 100): one of the six pairs keeps one end and has the other on Moon Quay (on the island itself, never a dock), on Pearl's island or on the main Lunar Island. The three islands are equally likely.
+
+**Goose nests spread out** (option). Some worlds get a breeding ground with four Moose/Goose nests in one room. Nests within 20 tiles of another are moved, one by one, to the land farthest from every landmark, wormhole and other nest: a reason to go back there each spring. A nest only goes onto grass, forest or deciduous turf, the ground the game itself gives nests, so never into a desert or a swamp.
+
+A piece that doesn't fit, or fails to place, is left to vanilla. A world whose ocean doesn't have a piece (the classic task set) doesn't get it. When the wormhole areas don't fit (too little land, no room for a wormhole), the world keeps the game's own 8 wormholes. Caves are untouched.
 
 ## Options
 
@@ -27,13 +37,16 @@ A piece that doesn't fit, or fails to place, is left to vanilla. A world whose o
 | `whirlpool_lunar` | on | Put the Giant Whirlpool in the water around Lunar Island (needs `ocean_pieces`) |
 | `minor_waterlogged` | 3 | Small Waterlogged forests in the open sea, 0 to 4 (needs `ocean_extras`) |
 | `ocean_extras` | on | Fill the emptiest open ocean with vanilla pieces (works with `ocean_pieces` off too) |
+| `wormhole_areas` | on | 12 wormholes in four linked areas instead of the game's 8 |
+| `island_wormhole` | 1 in 100 | One wormhole leads to an ocean island: never, 1 world in 100, or always (needs `wormhole_areas`) |
+| `spread_nests` | on | Move goose nests that stand together to the emptiest parts of the mainland |
 | `debug_map` | off | Print the tile map to the server log (for the tests) |
 
 ## Release
 
 | To | Run |
 |---|---|
-| Test | `test/gen.sh` then `test/check.py` (needs a local dedicated server; see [test/](test)) |
+| Test | `test/gen.sh` then `test/check.py` (needs a local dedicated server; see [test/](test)). `lua5.1 test/land_offline.lua <save>` runs the land placement on a saved world without the game and checks the result |
 | Build an upload | `tools/pack.sh`, upload `build/world-layout/` with `preview.png` as the Workshop preview, then `tools/pack.sh --record test` (or `live`) |
 
 Workshop item ids are in `workshop.ids`, every upload in `releases.txt`.

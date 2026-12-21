@@ -42,13 +42,13 @@ fi
 # World generation needs a game server to test (test/gen.sh); here every file must at least parse
 # as Lua 5.1, the game's Lua (LuaJIT would also accept goto and other 5.2 syntax).
 command -v luac5.1 > /dev/null || die "luac5.1 not found"
-for f in modinfo.lua modworldgenmain.lua; do
+for f in modinfo.lua modworldgenmain.lua land.lua; do
     luac5.1 -p "$f" || die "$f doesn't parse as Lua 5.1"
 done
 
 rm -rf "$OUT"
 mkdir -p "$OUT"
-cp modinfo.lua modworldgenmain.lua "$OUT/"
+cp modinfo.lua modworldgenmain.lua land.lua "$OUT/"
 for f in modicon.tex modicon.xml; do [[ -f $f ]] && cp "$f" "$OUT/"; done
 printf 'pack_version=%s\npack_commit=%s\n' "$version" "$(git rev-parse --short HEAD)" > "$OUT.pack"
 echo "built $OUT ($version, $(git rev-parse --short HEAD))"

@@ -67,6 +67,37 @@ configuration_options = {
         default = 3,
     },
     {
+        name = "wormhole_areas",
+        label = "Wormhole areas",
+        hover = "Replace the 8 randomly linked wormholes with 12 in four areas of the mainland. Every area has three wormholes, one to each of the other areas.",
+        options = {
+            { description = "Yes", data = true },
+            { description = "No", data = false },
+        },
+        default = true,
+    },
+    {
+        name = "island_wormhole",
+        label = "Rare island wormhole",
+        hover = "In a few worlds, one wormhole leads to Moon Quay, Pearl's island or Lunar Island instead of another area. Needs \"Wormhole areas\".",
+        options = {
+            { description = "Never", data = 0 },
+            { description = "1 world in 100", data = 1 },
+            { description = "Always", data = 100 },
+        },
+        default = 1,
+    },
+    {
+        name = "spread_nests",
+        label = "Goose nests spread out",
+        hover = "When several Moose/Goose nests stand together, keep one and move the others to the emptiest parts of the mainland.",
+        options = {
+            { description = "Yes", data = true },
+            { description = "No", data = false },
+        },
+        default = true,
+    },
+    {
         name = "debug_map",
         label = "Debug: tile map in the log",
         hover = "Print the generated tile map to the server log. For testing only.",

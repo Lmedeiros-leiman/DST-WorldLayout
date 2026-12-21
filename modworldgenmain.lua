@@ -16,8 +16,15 @@ local G = GLOBAL
 
 -- modworldgenmain also runs in the main sim, where the ocean generator doesn't exist.
 local vanilla_place = G.rawget(G, "Ocean_PlaceSetPieces")
+if vanilla_place == nil then
+    return
+end
+
+-- wormhole areas and goose nests on land: its own file, with its own options
+modimport("land.lua")
+
 local OCEAN_PIECES = GetModConfigData("ocean_pieces")
-if vanilla_place == nil or not (OCEAN_PIECES or GetModConfigData("ocean_extras")) then
+if not (OCEAN_PIECES or GetModConfigData("ocean_extras")) then
     return
 end
 
