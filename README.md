@@ -20,11 +20,11 @@ A Don't Starve Together server mod, named "Good World Gen tweaks" in game. Playe
 
 - The first area is the safe spot nearest the spawn portal. The other three go where they cut the most walking to the places players travel to (Pig King, the Oasis, Dragonfly, the Moon Stone and so on), at least 70 walking tiles apart (50, then 35, on a small mainland).
 - An area isn't marked and has no visible centre. Its three wormholes sit at uneven distances (6 to 14, 16 to 30 and 30 to 46 walking tiles from a point nobody sees; up to 16 tiles wider when nothing fits), at least 14 tiles from any other wormhole. When all three would stand on the same kind of ground, the outermost one goes to the nearest other biome, up to 110 walking tiles from that point; with no other ground in reach the three stay as they are.
-- No wormhole within 15 walking tiles of a spider den, a hound mound, a MacTusk camp, a chess piece, a goose nest and the like (8 for the one moved to another biome), and none inside a meteor field. Tallbird nests don't count. An area's centre also keeps 35 from hound mounds, MacTusk camps and Dragonfly.
+- No wormhole within 15 walking tiles of a spider den, a hound mound, a MacTusk camp, a chess piece, a goose nest and the like (8 for the one moved to another biome), none within 18 tiles of a meteor field's centre (showers reach 17), and none within 5 tiles of a tallbird nest. An area's centre also keeps 35 from hound mounds, MacTusk camps and Dragonfly.
 - A wormhole goes on a free tile with land on every side, at least 2 tiles from a road or trail. Trees, grass, rocks and other common things in the 3 by 3 tiles around it are removed; anything else within two tiles rules the spot out.
-- **Rare island wormhole** (option, one world in 100): one of the six pairs keeps one end and has the other on Moon Quay (on the island itself, never a dock), on Pearl's island or on the main Lunar Island. The three islands are equally likely.
+- **Rare island wormhole** (option, one world in 100): one of the six pairs keeps one end and has the other on Moon Quay (on the island itself, never a dock), on Pearl's island or on the main Lunar Island. The three islands are equally likely. Nothing on the island is removed for it: it takes an empty tile.
 
-**Goose nests spread out** (option). Some worlds get a breeding ground with four Moose/Goose nests in one room. Where three or more nests stand together (each within 20 tiles of another), one stays and the others are moved, one by one, to the land farthest from every landmark, wormhole and other nest: a reason to go back there each spring. A moved nest only goes onto grass, forest or deciduous turf, so never into a desert or a swamp, at least 20 tiles from any other nest and 2 from a road. Two nests near each other are two of the game's own set pieces (a nest with its pond and berry bushes) and stay.
+**Goose nests spread out** (option). Some worlds get a breeding ground with four Moose/Goose nests in one room. One of them stays and the others are moved, one by one, to the land farthest from every landmark, wormhole and other nest: a reason to go back there each spring. A moved nest only goes onto grass, forest or deciduous turf, so never into a desert or a swamp, at least 20 tiles from any other nest and 2 from a road. The game's other nests, each with its pond and berry bushes, stay where they are, also when two of them are close.
 
 A piece that doesn't fit, or fails to place, is left to vanilla. A world whose ocean doesn't have a piece (the classic task set) doesn't get it. When the wormhole areas don't fit (too little land, no room for a wormhole), the world keeps the game's own 8 wormholes. Caves are untouched.
 
@@ -39,7 +39,7 @@ A piece that doesn't fit, or fails to place, is left to vanilla. A world whose o
 | `ocean_extras` | on | Fill the emptiest open ocean with vanilla pieces (works with `ocean_pieces` off too) |
 | `wormhole_areas` | on | 12 wormholes in four linked areas instead of the game's 8 |
 | `island_wormhole` | 1 in 100 | One wormhole leads to an ocean island: never, 1 world in 100, or always (needs `wormhole_areas`) |
-| `spread_nests` | on | Where three or more goose nests stand together, move all but one to the emptiest parts of the mainland |
+| `spread_nests` | on | Move all but one of the breeding ground's goose nests to the emptiest parts of the mainland |
 | `debug_map` | off | Print the tile map to the server log (for the tests) |
 
 ## Release

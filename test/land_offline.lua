@@ -67,6 +67,18 @@ local markers = {}
 for _, e in ipairs(old) do markers[#markers + 1] = { x = e.x, z = e.z } end
 ents.wormhole = nil
 ents.wormhole_MARKER = #markers > 0 and markers or nil
+local original = {}   -- copies: the pass must not change a marker it keeps
+for k, e in ipairs(markers) do original[k] = { x = e.x, z = e.z } end
+
+-- goose nests as the game placed them. A nest with a pond beside it is a set piece.
+local nests_before = {}
+for _, e in ipairs(ents.moose_nesting_ground or {}) do
+    local loose = true
+    for _, p in ipairs(ents.pond or {}) do
+        if (p.x - e.x) ^ 2 + (p.z - e.z) ^ 2 <= 6 * 6 then loose = false end   -- the layout: 5 units
+    end
+    nests_before[#nests_before + 1] = { e = e, x = e.x, z = e.z, loose = loose }
+end
 
 local Graph = {}
 function Graph.SwapOutWormholeMarkers(self, entities)   -- as map/network.lua links them
@@ -158,9 +170,10 @@ local function on_island(e)
 end
 if opts.wormhole_areas and kept then
     -- the game's own markers, untouched and in their order
-    check(#root.pairs == math.floor(#markers / 2), "%d pairs after keeping %d markers", #root.pairs, #markers)
+    check(#root.pairs == math.floor(#original / 2), "%d pairs after keeping %d markers", #root.pairs, #original)
     for k, p in ipairs(root.pairs) do
-        check(p[1] == markers[2 * k - 1] and p[2] == markers[2 * k], "kept pair %d is not the game's", k)
+        local a, b = original[2 * k - 1], original[2 * k]
+        check(a and b and p[1].x == a.x and p[1].z == a.z and p[2].x == b.x and p[2].z == b.z, "kept pair %d is not the game's", k)
     end
 end
 if opts.wormhole_areas and not kept and #markers >= 2 then
@@ -194,13 +207,42 @@ if opts.wormhole_areas and not kept and #markers >= 2 then
     end
     local found = 0
     for _, e in ipairs(ends) do
-        if on_island(e) then
-            found = found + 1
-        else
-            check(road_dist(e[1], e[2]) >= 1.5, "wormhole at %d,%d is %.1f tiles from a road", e[1], e[2], road_dist(e[1], e[2]))
-        end
+        if on_island(e) then found = found + 1 end
+        check(road_dist(e[1], e[2]) >= 1.5, "wormhole at %d,%d is %.1f tiles from a road", e[1], e[2], road_dist(e[1], e[2]))
     end
     check(found == (island and 1 or 0), "%d wormholes stand where the island wormhole was logged", found)
+    -- out of reach of meteor showers (67 units from the spawner) and of tallbirds (16 units from a nest)
+    for _, p in ipairs(root.pairs) do
+        for k = 1, 2 do
+            for _, sp in ipairs(ents.meteorspawner or {}) do
+                local d = math.sqrt((sp.x - p[k].x) ^ 2 + (sp.z - p[k].z) ^ 2)
+                check(d > 67, "wormhole at %d,%d (units) is %.1f units from a meteor spawner", p[k].x, p[k].z, d)
+            end
+            for _, tb in ipairs(ents.tallbirdnest or {}) do
+                local d = math.sqrt((tb.x - p[k].x) ^ 2 + (tb.z - p[k].z) ^ 2)
+                check(d > 16, "wormhole at %d,%d (units) is %.1f units from a tallbird nest", p[k].x, p[k].z, d)
+            end
+        end
+    end
+    -- every two areas linked once: the areas come from the pass's own record of each end, and
+    -- the logged ends must be the ones that came out
+    local linked, links = {}, 0
+    for _, l in ipairs(lines) do
+        local letter, a, b, x1, y1, x2, y2 = l:match("wormhole pair (%u), areas (%d) and (%d): (%d+),(%d+) %b() <%-> (%d+),(%d+)")
+        if letter then
+            links = links + 1
+            a, b = tonumber(a), tonumber(b)
+            local key = math.min(a, b) * 10 + math.max(a, b)
+            check(a ~= b and a >= 1 and b <= 4 and not linked[key], "pair %s links areas %d and %d again or to itself", letter, a, b)
+            linked[key] = true
+            local p = root.pairs[letter:byte() - 64]
+            local ax, ay = tile_of(p[1])
+            local bx, by = tile_of(p[2])
+            check(ax == tonumber(x1) and ay == tonumber(y1) and bx == tonumber(x2) and by == tonumber(y2),
+                "pair %s in the log is not the pair that came out", letter)
+        end
+    end
+    check(links == 6, "%d pair lines in the log, expected 6", links)
     -- every area reaches three others: each end's partner is far away
     for _, p in ipairs(root.pairs) do
         local ax, ay = tile_of(p[1])
@@ -230,53 +272,42 @@ for _, p in ipairs(root.pairs or {}) do
 end
 
 local nests = {}
-for _, e in ipairs(ents.moose_nesting_ground or {}) do
+for _, nb in ipairs(nests_before) do
+    local e = nb.e
     local x, y = tile_of(e)
-    local n = { x, y, moved = false }
+    local n = { x, y, moved = (e.x ~= nb.x or e.z ~= nb.z), loose = nb.loose }
     nests[#nests + 1] = n
     print(string.format("NEST %d %d", x, y))
     check(is_land(tiles[y * w + x]), "goose nest at %d,%d is on water", x, y)
-    for _, l in ipairs(lines) do
-        if l:find(string.format("to %d,%d (", x, y), 1, true) and l:find("goose nest moved", 1, true) then
-            n.moved = true
-            check(l:find("(GRASS)", 1, true) or l:find("(FOREST)", 1, true) or l:find("(DECIDUOUS)", 1, true),
-                "goose nest moved onto the wrong ground: %s", l)
-            check(road_dist(x, y) >= 1.5, "goose nest moved to %d,%d, %.1f tiles from a road", x, y, road_dist(x, y))
+    check(not n.moved or opts.spread_nests, "goose nest moved to %d,%d with the option off", x, y)
+    check(not n.moved or n.loose, "goose nest moved to %d,%d away from its pond", x, y)
+    if n.moved then
+        local name
+        for k, v in pairs(save.map.world_tile_map) do
+            if v == tiles[y * w + x] then name = k end
         end
-    end
-    for _, p in ipairs(root.pairs or {}) do
-        for k = 1, 2 do
-            local wx, wy = tile_of(p[k])
-            check(math.max(math.abs(wx - x), math.abs(wy - y)) > 2 or not n.moved, "goose nest moved to %d,%d, onto a wormhole", x, y)
+        check(name == "GRASS" or name == "FOREST" or name == "DECIDUOUS", "goose nest moved to %d,%d onto %s", x, y, tostring(name))
+        check(road_dist(x, y) >= 1.5, "goose nest moved to %d,%d, %.1f tiles from a road", x, y, road_dist(x, y))
+        for _, p in ipairs(root.pairs or {}) do
+            for k = 1, 2 do
+                local wx, wy = tile_of(p[k])
+                check(math.max(math.abs(wx - x), math.abs(wy - y)) > 2, "goose nest moved to %d,%d, onto a wormhole", x, y)
+            end
         end
     end
 end
+check(#nests == #(ents.moose_nesting_ground or {}), "the number of goose nests changed")
 if opts.spread_nests then
-    -- a moved nest stands apart from every other; nowhere do three or more stand together
-    local near = {}
+    -- a moved nest stands apart from every other; no two loose nests (no pond) are left together
     for a = 1, #nests do
-        near[a] = {}
         for b = 1, #nests do
             local d2 = (nests[a][1] - nests[b][1]) ^ 2 + (nests[a][2] - nests[b][2]) ^ 2
             if a ~= b and d2 < 20 * 20 then
-                near[a][#near[a] + 1] = b
                 check(not nests[a].moved, "goose nest moved to %d,%d, %d tiles from the one at %d,%d",
                     nests[a][1], nests[a][2], math.sqrt(d2), nests[b][1], nests[b][2])
+                check(not (nests[a].loose and nests[b].loose) or a > b, "loose goose nests at %d,%d and %d,%d are %d tiles apart",
+                    nests[a][1], nests[a][2], nests[b][1], nests[b][2], math.sqrt(d2))
             end
-        end
-    end
-    local seen = {}
-    for a = 1, #nests do
-        if not seen[a] then
-            local q, qh = { a }, 1
-            seen[a] = true
-            while qh <= #q do
-                for _, b in ipairs(near[q[qh]]) do
-                    if not seen[b] then seen[b] = true; q[#q + 1] = b end
-                end
-                qh = qh + 1
-            end
-            check(#q < 3, "%d goose nests stand together around %d,%d", #q, nests[a][1], nests[a][2])
         end
     end
 end
