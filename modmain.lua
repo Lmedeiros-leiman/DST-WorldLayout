@@ -20,7 +20,7 @@ local NEAR = 4      -- units past the arena's wall: a player jumps in from about
 local REACH = 42    -- units from the arena's centre that hold all of it plus NEAR (its widest corner is 28 by 20)
 local RETRIES = 30  -- frames to wait for the arena's place on load
 
-local shut = {}     -- wormholes this file shut, to open again
+local shut = {}     -- wormholes this file shut, to open again: true when it also disabled them
 
 local function where(w)
     local x, _, z = w.Transform:GetWorldPosition()
@@ -29,33 +29,52 @@ end
 
 local function close(w)
     local tp = w.components.teleporter
-    if shut[w] or tp == nil or not tp:GetEnabled() then
+    if shut[w] ~= nil or tp == nil then
         return
     end
-    shut[w] = true
-    tp:SetEnabled(false)            -- drops the "teleporter" tag: no Jump In, and coming near no longer opens it
+    -- One that something else had already disabled keeps that state afterwards, but loses the tag
+    -- all the same: the map jump doesn't look at whether its exit is enabled.
+    shut[w] = tp:GetEnabled()
     w:RemoveTag("wormhole")         -- Winona's map jump picks its exit among the entities with this tag
-    if w.sg ~= nil and w.sg:HasStateTag("open") then
-        w.sg:GoToState("closing")
+    if shut[w] then
+        tp:SetEnabled(false)        -- drops the "teleporter" tag: no Jump In, and coming near no longer opens it
+        if w.sg ~= nil and w.sg:HasStateTag("open") then
+            w.sg:GoToState("closing")
+        end
     end
 end
 
-local function open(w)
-    w.components.teleporter:SetEnabled(true)
+local function open(w, disabled)
     w:AddTag("wormhole")
+    if not disabled then
+        return
+    end
+    w.components.teleporter:SetEnabled(true)
     -- it opens when a player comes near; one already standing there wouldn't trigger that
     if w.components.playerprox ~= nil and w.components.playerprox:IsPlayerClose() and not w.sg:HasStateTag("open") then
         w.sg:GoToState("opening")
     end
 end
 
+-- A map jump whose exit was picked just before the barrier went up still has that exit in hand
+-- when its animation ends (SGwilson), and Teleporter:UseTemporaryExit asks nothing of the exit.
+-- Refused here, the player hops back out where they jumped in.
+local Teleporter = G.require("components/teleporter")
+local use_exit = Teleporter.UseTemporaryExit
+Teleporter.UseTemporaryExit = function(self, doer, exit, ...)
+    if exit ~= nil and shut[exit] ~= nil then
+        return false
+    end
+    return use_exit(self, doer, exit, ...)
+end
+
 local function refresh(world, tries)
     local map = world.Map
     if not map:IsWagPunkArenaBarrierUp() then
         local n = 0
-        for w in pairs(shut) do
+        for w, disabled in pairs(shut) do
             if w:IsValid() then
-                open(w)
+                open(w, disabled)
                 n = n + 1
             end
         end

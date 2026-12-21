@@ -89,7 +89,8 @@ local function load_modmain()
     setfenv(chunk, {
         pairs = pairs, ipairs = ipairs, print = print, math = math, table = table, type = type,
         string = string, tostring = tostring, require = require, Class = Class,
-        GLOBAL = { TheSim = { FindEntities = function(_, x, _, z, r, must)
+        GLOBAL = { require = function(name) assert(name == "components/teleporter", name); return Teleporter end,
+            TheSim = { FindEntities = function(_, x, _, z, r, must)
             local out = {}
             for _, e in ipairs(ents) do
                 local ex, _, ez = e.Transform:GetWorldPosition()
@@ -138,8 +139,11 @@ check(shut(mainland), "its other end shuts")
 check(shut(by_wall) and shut(far_end), "a wormhole 2 units past the wall shuts, and its other end")
 check(untouched(outside) and untouched(other), "a wormhole 7 units past the wall and its other end stay open")
 -- the other end still leads in: a jump checks only the wormhole jumped into (Teleporter:Activate)
-check(not idle.components.teleporter.enabled and idle:HasTag("wormhole") and shut(idle_end),
-    "a wormhole someone else disabled is left alone, but its other end, a way in, shuts")
+check(not idle.components.teleporter.enabled and not idle:HasTag("wormhole") and shut(idle_end),
+    "a wormhole someone else disabled can't be a map jump's exit either, and its other end, a way in, shuts")
+-- a map jump whose exit was picked before the barrier went up (SGwilson calls UseTemporaryExit when the jump ends)
+check(other.components.teleporter:UseTemporaryExit({}, inside) == false and other.components.teleporter:UseTemporaryExit({}, idle) == false,
+    "a map jump already on its way to a shut wormhole is refused")
 check(pillar:HasTag("teleporter"), "other teleporters are left alone")
 check(inside.components.teleporter:Activate({}) == false, "a jump started before the shut fails (Activate returns false)")
 
@@ -149,7 +153,7 @@ barrier(false)
 check(untouched(inside) and untouched(mainland) and untouched(by_wall) and untouched(far_end) and untouched(idle_end),
     "all open again")
 check(inside.sg.state == "opening" and mainland.sg.state == "idle", "the one with a player beside it opens, the other stays idle")
-check(not idle.components.teleporter.enabled, "the disabled wormhole stays disabled")
+check(not idle.components.teleporter.enabled and idle:HasTag("wormhole"), "the disabled wormhole stays disabled and has its tag back")
 
 -- a save loaded mid-fight: the barrier's flag comes a frame before the arena's place
 helper.arena_active:set(false)
