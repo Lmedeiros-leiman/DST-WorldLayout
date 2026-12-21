@@ -115,6 +115,11 @@ Four worlds had no or one good base area as generated; with hubs every world has
 - Six pairs, each hub linked to the other three. The game's own eight wormholes are removed: 12 wormholes, none placed at random.
 - Done where the game links the markers (`Graph:SwapOutWormholeMarkers`), when every position is known. The one-shot sanity wormholes are left alone.
 
+**Owner, 2026-12-21:** "i liked the new land generation. lets keep it", said of the mock-up with uneven ends and one end moved across the river. That layout is the one to build.
+
+- Open: whether a meteor field should rule out a wormhole end. In the mock-up one end sat inside a shower's 15-tile reach.
+- The two `R1` test saves (`1797011516_R1_1`, `1797013295_R1_1`) were generated with `ocean_pieces=false`, so their Moon Quay, Pearl, Crab King and Whirlpool are where vanilla puts them. Use the other ten when judging the ocean.
+
 **The meme (owner).** A meme is something probably bad that changes play in a significant way. Chance 1% per world, rolled from the world's seed.
 
 - One of the normal pairs keeps one end where it is; its other end goes to an ocean island. No extra wormhole. The hub that lost the end has one link fewer.
