@@ -18,10 +18,12 @@
 -- other moved to Moon Quay (on the island's ground, never a dock), Pearl's island or the main
 -- Lunar Island.
 --
--- Goose nests: the optional breeding grounds biome puts four nests in one room. Nests closer
--- than NEST_CLUMP tiles to another are moved, one by one, to the land farthest from every
--- landmark, wormhole and other nest: a reason to go back there each spring. A nest only goes on
--- the ground the game itself gives nests (NEST_GROUND), so never into a desert or a swamp.
+-- Goose nests: the optional breeding grounds biome puts four nests in one room. Where three or
+-- more nests stand together (each within NEST_CLUMP tiles of another), one stays and the others
+-- are moved, one by one, to the land farthest from every landmark, wormhole and other nest: a
+-- reason to go back there each spring. A nest only goes onto NEST_GROUND, so never into a
+-- desert or a swamp. Two nests near each other are two of the game's set pieces (a nest with
+-- its pond and berry bushes) and stay.
 
 local G = GLOBAL
 
@@ -51,7 +53,8 @@ local OTHER_MIN = 22       -- an end moved to another biome: at least this far f
 local OTHER_REACH = 110    -- and at most this many walking tiles from it
 local OTHER_POOL = 60      -- it is picked among this many spots nearest to where it stood
 local ISLAND_CHANCE = 0.01
-local NEST_CLUMP = 20      -- nests nearer than this to another nest are moved
+local NEST_CLUMP = 20      -- nests nearer than this to another stand together; a moved nest keeps this far from all
+local ROAD_CLEAR = 2       -- tiles kept free on each side of a road's line (the drawn road curves between its points)
 local NEST_GROUND = { "GRASS", "FOREST", "DECIDUOUS" }
 local RETRIES = 4          -- area centres given up on (no room for their ends) before the game's wormholes are kept
 local BAN = 15             -- tiles around such a centre that the next try leaves out
@@ -73,6 +76,7 @@ for _, p in ipairs({
 -- dangers a base (and a wormhole end) keeps away from, and the worst of them
 local DANGER = { "wasphive", "spiderden", "moonspiderden", "mermhouse", "tentacle", "knight", "bishop", "rook",
     "moose_nesting_ground", "houndmound", "walrus_camp", "dragonfly_spawner",
+    "worldgen_chesspieces",   -- extra chess pieces (world setting), not yet turned into knights, bishops and rooks
     -- Uncompromising Mode
     "um_scorpionhole", "hoodedtrapdoor", "trapdoorspawner", "snapdragon", "giant_tree_infested", "widowwebspawner" }
 local BOSS = { "houndmound", "walrus_camp", "dragonfly_spawner", "widowwebspawner" }
@@ -176,6 +180,44 @@ local function read_map(entities, w, h)
     return m
 end
 
+-- Roads are lines the game draws over the turf (WorldSim:DrawRoads), not a turf of their own.
+-- The game reads them back with WorldSim:GetRoad(index, join_islands) when it saves the map:
+-- road count, weight, and the points' x and y in tiles. Marks the tiles along them.
+local function read_roads(m)
+    local ws = G.WorldSim
+    local w, h = m.w, m.h
+    local road = {}
+    local points = 0
+    local index, count = 0, 1
+    while index < count do
+        local ok, num, _, xs, ys = G.pcall(ws.GetRoad, ws, index, false)
+        if not ok or type(num) ~= "number" or type(xs) ~= "table" or type(ys) ~= "table" then break end
+        count = math.min(num, 1000)
+        -- a road of fewer than 3 points is never saved, so never drawn (forest_map.lua keeps
+        -- roads of at least 3 to 5 points)
+        for k = 1, (#xs >= 3) and #xs or 0 do
+            local x1, y1 = xs[k], ys[k]
+            local x2, y2 = xs[k + 1] or x1, ys[k + 1] or y1
+            if type(x1) == "number" and type(y1) == "number" and type(x2) == "number" and type(y2) == "number" then
+                points = points + 1
+                local steps = math.max(1, math.ceil(math.max(math.abs(x2 - x1), math.abs(y2 - y1)) * 2))
+                for st = 0, steps do
+                    local tx = math.floor(x1 + (x2 - x1) * st / steps + 0.5)
+                    local ty = math.floor(y1 + (y2 - y1) * st / steps + 0.5)
+                    for dy = -ROAD_CLEAR, ROAD_CLEAR do
+                        for dx = -ROAD_CLEAR, ROAD_CLEAR do
+                            local nx, ny = tx + dx, ty + dy
+                            if nx >= 0 and nx < w and ny >= 0 and ny < h then road[ny * w + nx] = true end
+                        end
+                    end
+                end
+            end
+        end
+        index = index + 1
+    end
+    m.road, m.road_points = road, points
+end
+
 -- the walkable tile at or nearest to tile i, or nil
 local function snap(m, i)
     if m.pass[i] then return i end
@@ -269,11 +311,12 @@ local function dist2(m, a, b)
     return dx * dx + dy * dy
 end
 
--- A spot something can be put on: the mainland around it, nothing that matters within two tiles.
+-- A spot something can be put on: the mainland around it, nothing that matters within two tiles,
+-- off the roads (the drawn ones and cobblestone turf).
 -- Plants and loose things on its own 3x3 are removed when it is used (clear_spots).
 local function spot_ok(m, i)
     local c = m.comp[i]
-    return c ~= nil and not m.taken[i] and m.tile[i] ~= m.ROAD
+    return c ~= nil and not m.taken[i] and m.tile[i] ~= m.ROAD and not m.road[i]
         and square(m, i, 1, function(j) return m.comp[j] == c end)
         and square(m, i, 2, function(j) return not m.hard[j] end)
 end
@@ -359,18 +402,25 @@ end
 -- Area centres: one by the portal, the others where they cut the most walking to landmarks,
 -- at least `apart` walking tiles from each other. Returns the centres and each one's walk map.
 local function choose_centres(m, apart)
-    local w = m.w
-    local spawn
-    for _, p in ipairs({ "multiplayer_portal", "spawnpoint_multiplayer", "spawnpoint_master" }) do
-        local t = m.at[p]
-        if t and t[1] then spawn = snap(m, t[1]) end
-        if spawn then break end
+    local spawn = m.spawn
+    if spawn == nil then
+        for _, p in ipairs({ "multiplayer_portal", "spawnpoint_multiplayer", "spawnpoint_master" }) do
+            local t = m.at[p]
+            if t and t[1] then spawn = snap(m, t[1]) end
+            if spawn then break end
+        end
+        if spawn == nil then return nil, "no spawn point on the mainland" end
+        -- these don't change between tries
+        m.spawn, m.from_spawn, m.landmark_maps = spawn, walk(m, { spawn }), {}
+        for _, group in ipairs(LANDMARKS) do
+            local src = tiles_of(m, group)
+            if #src > 0 then m.landmark_maps[#m.landmark_maps + 1] = walk(m, src) end
+        end
     end
-    if spawn == nil then return nil, "no spawn point on the mainland" end
 
     -- a centre is a place a base could stand: 5x5 of mainland, away from dangers, bosses and meteors
     local ok = {}
-    local from_spawn = walk(m, { spawn })
+    local from_spawn, maps = m.from_spawn, m.landmark_maps
     for i = 0, m.N - 1 do
         if m.pass[i] and from_spawn[i] and not m.near15[i] and not m.boss[i] and not m.meteor[i]
             and not m.banned[i] and square(m, i, 2, function(j) return m.pass[j] end) then
@@ -378,12 +428,6 @@ local function choose_centres(m, apart)
         end
     end
     if #ok == 0 then return nil, "no land a base could stand on" end
-
-    local maps = {}
-    for _, group in ipairs(LANDMARKS) do
-        local src = tiles_of(m, group)
-        if #src > 0 then maps[#maps + 1] = walk(m, src) end
-    end
 
     local first, fd
     for _, i in ipairs(ok) do
@@ -497,6 +541,8 @@ local function choose_ends(m, rng, centre, from, ends_all)
                 if e == old then table.remove(m.cleared, k); break end
             end
             take(m, new)
+        else
+            log("wormhole areas: the area around %s keeps its three wormholes on one kind of ground (no other within reach)", where(m, centre))
         end
     end
     return mine
@@ -702,19 +748,35 @@ local function plan_nests(m, entities, wormholes)
     local list = entities["moose_nesting_ground"]
     if type(list) ~= "table" or #list < 2 then return {} end
     local w, h = m.w, m.h
-    local kept, moving = {}, {}
+    local nests = {}
     for _, e in ipairs(list) do
         if type(e) == "table" and e.x and e.z then
             local i = math.floor(e.z / 4 + h / 2 + 0.5) * w + math.floor(e.x / 4 + w / 2 + 0.5)
             local s = snap(m, i)
-            if s ~= nil then
-                local clump = false
-                for _, k in ipairs(kept) do
-                    if dist2(m, s, k) < NEST_CLUMP * NEST_CLUMP then clump = true; break end
-                end
-                if clump then moving[#moving + 1] = { e, s } else kept[#kept + 1] = s end
-            end
+            if s ~= nil then nests[#nests + 1] = { e, s } end
         end
+    end
+    -- nests standing together, each within NEST_CLUMP of another of the group
+    local group, size = {}, {}
+    for a = 1, #nests do
+        if group[a] == nil then
+            local q, qh = { a }, 1
+            group[a] = a
+            while qh <= #q do
+                local c = q[qh]; qh = qh + 1
+                for b = 1, #nests do
+                    if group[b] == nil and dist2(m, nests[c][2], nests[b][2]) < NEST_CLUMP * NEST_CLUMP then
+                        group[b] = a; q[#q + 1] = b
+                    end
+                end
+            end
+            size[a] = #q
+        end
+    end
+    -- of three or more, the first stays
+    local kept, moving = {}, {}
+    for a = 1, #nests do
+        if group[a] ~= a and size[group[a]] >= 3 then moving[#moving + 1] = nests[a] else kept[#kept + 1] = nests[a][2] end
     end
     if #moving == 0 then return {} end
 
@@ -768,11 +830,12 @@ local function land_pass(root, entities, width, height)
     m.ROAD = G.WORLD_TILES.ROAD
     m.taken, m.cleared, m.banned = {}, {}, {}
     if m.main == 0 then return end
+    read_roads(m)
     safety(m)
-    local seed = G.tonumber(G.rawget(G, "SEED")) or math.random(1, 2147483646)
+    local seed = G.tonumber(G.rawget(G, "SEED")) or 1
     local rng = make_rng(seed + 7919)
 
-    log("options: wormhole_areas=%s island_wormhole=%s spread_nests=%s", tostring(WORMHOLES), tostring(ISLAND), tostring(NESTS))
+    log("options: wormhole_areas=%s island_wormhole=%s spread_nests=%s; %d road points", tostring(WORMHOLES), tostring(ISLAND), tostring(NESTS), m.road_points)
 
     -- Each part is planned whole before anything is changed, so a part that fails or errors
     -- leaves the game's own placement as it was.
@@ -783,7 +846,11 @@ local function land_pass(root, entities, width, height)
         if ok and r ~= nil then
             pairs_ = r
         else
-            log("wormhole areas: the game's own wormholes kept (%s)", tostring(ok and why or r))
+            if ok then
+                log("wormhole areas: the game's own wormholes kept (%s)", tostring(why))
+            else
+                log("error in the wormhole plan, the game's own wormholes kept: %s", tostring(r))
+            end
             m.taken, m.cleared = {}, {}
         end
     end
@@ -801,7 +868,11 @@ local function land_pass(root, entities, width, height)
     elseif type(markers) == "table" then
         for _, e in ipairs(markers) do
             if type(e) == "table" and e.x and e.z then
-                ends[#ends + 1] = math.floor(e.z / 4 + height / 2 + 0.5) * width + math.floor(e.x / 4 + width / 2 + 0.5)
+                local tx, ty = math.floor(e.x / 4 + width / 2 + 0.5), math.floor(e.z / 4 + height / 2 + 0.5)
+                if tx >= 2 and tx < width - 2 and ty >= 2 and ty < height - 2 then
+                    ends[#ends + 1] = ty * width + tx
+                    take(m, ty * width + tx, true)   -- a nest must not land on a wormhole that stays
+                end
             end
         end
     end
@@ -816,7 +887,7 @@ local function land_pass(root, entities, width, height)
                 log("goose nest moved from %s to %s, %d tiles from anything", where(m, mv[3]), where(m, mv[2]), mv[4])
             end
         else
-            log("goose nests: left where they were (%s)", tostring(moves))
+            log("error in the goose nest plan, nests left where they were: %s", tostring(moves))
             for k = #m.cleared, before + 1, -1 do m.cleared[k] = nil end
         end
     end
