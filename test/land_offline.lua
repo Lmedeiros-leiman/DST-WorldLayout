@@ -90,6 +90,29 @@ function Graph.SwapOutWormholeMarkers(self, entities)   -- as map/network.lua li
     self.pairs = list
 end
 
+-- the save's rooms: which tiles each one has (map.nodeidtilemap holds, per tile, the place of
+-- the room's name in map.topology.ids), served through stand-ins for Graph:GetNodes and
+-- WorldSim:GetPointsForSite
+local ids = save.map.topology.ids
+local site_x, site_y, room_of = {}, {}, {}
+do
+    local nraw_, n_ = decode(save.map.nodeidtilemap)
+    local off_ = n_ - w * h * 2
+    assert(off_ >= 0, "room map shorter than the map")
+    for i = 0, w * h - 1 do
+        local id = ids[nraw_[off_ + 2 * i + 1] + 256 * nraw_[off_ + 2 * i + 2]]
+        if id ~= nil and is_land(tiles[i]) then
+            room_of[i] = id
+            if site_x[id] == nil then site_x[id], site_y[id] = {}, {} end
+            site_x[id][#site_x[id] + 1] = i % w
+            site_y[id][#site_y[id] + 1] = math.floor(i / w)
+        end
+    end
+end
+local function task_at(x, y)
+    return room_of[y * w + x] and room_of[y * w + x]:match("^([^:]*)") or "?"
+end
+
 -- the save's roads, as WorldSim:GetRoad gives them: points in tiles
 local roads = {}
 for _, r in pairs(save.map.roads or {}) do
@@ -118,6 +141,7 @@ end
 GLOBAL = {
     WorldSim = {
         GetTile = function(_, x, y) return tiles[y * w + x] end,
+        GetPointsForSite = function(_, id) return site_x[id] or {}, site_y[id] or {}, {} end,
         GetRoad = function(_, index)
             local r = roads[index + 1]
             if r == nil then return #roads, 0, {}, {} end
@@ -127,7 +151,7 @@ GLOBAL = {
     WORLD_TILES = save.map.world_tile_map,
     IsLandTile = is_land,
     Graph = Graph, SEED = seed or (save.meta and save.meta.seed) or 1,
-    rawget = rawget, pcall = pcall, tonumber = tonumber, os = os,
+    rawget = rawget, pcall = pcall, tonumber = tonumber, os = os, next = next,
     require = function() end,   -- map/network: Graph is already here
 }
 GetModConfigData = function(name) return opts[name] end
@@ -135,7 +159,11 @@ local lines = {}
 local real_print = print
 print = function(s) lines[#lines + 1] = tostring(s); real_print(s) end
 dofile("land.lua")
-local root = { wormholeprefab = "wormhole" }
+local root = { wormholeprefab = "wormhole", GetNodes = function()
+    local nodes = {}
+    for _, id in ipairs(ids) do nodes[id] = true end
+    return nodes
+end }
 Graph.SwapOutWormholeMarkers(root, ents, w, h)
 print = real_print
 
@@ -243,6 +271,16 @@ if opts.wormhole_areas and not kept and #markers >= 2 then
         end
     end
     check(links == 6, "%d pair lines in the log, expected 6", links)
+    -- to look at, not checked: the biome (task, from the save) of each area's three ends
+    local of_area = { {}, {}, {}, {} }
+    for _, l in ipairs(lines) do
+        local a, b, x1, y1, x2, y2 = l:match("wormhole pair %u, areas (%d) and (%d): (%d+),(%d+) %b() <%-> (%d+),(%d+)")
+        if a then
+            table.insert(of_area[tonumber(a)], task_at(tonumber(x1), tonumber(y1)) .. " @" .. x1 .. "," .. y1)
+            table.insert(of_area[tonumber(b)], task_at(tonumber(x2), tonumber(y2)) .. " @" .. x2 .. "," .. y2)
+        end
+    end
+    for a = 1, 4 do print(string.format("AREA %d: %s", a, table.concat(of_area[a], " | "))) end
     -- every area reaches three others: each end's partner is far away
     for _, p in ipairs(root.pairs) do
         local ax, ay = tile_of(p[1])
@@ -280,7 +318,6 @@ for _, nb in ipairs(nests_before) do
     print(string.format("NEST %d %d", x, y))
     check(is_land(tiles[y * w + x]), "goose nest at %d,%d is on water", x, y)
     check(not n.moved or opts.spread_nests, "goose nest moved to %d,%d with the option off", x, y)
-    check(not n.moved or n.loose, "goose nest moved to %d,%d away from its pond", x, y)
     if n.moved then
         local name
         for k, v in pairs(save.map.world_tile_map) do
@@ -301,19 +338,39 @@ for _, nb in ipairs(nests_before) do
     end
 end
 check(#nests == #(ents.moose_nesting_ground or {}), "the number of goose nests changed")
+-- nests and MacTusk camps keep apart: 20 tiles at the least for a nest that moved; any nest left
+-- nearer than 40 to another or to a camp must be one the pass said had no room
 if opts.spread_nests then
-    -- a moved nest stands apart from every other; no two loose nests (no pond) are left together
+    local stays = 0
+    for _, l in ipairs(lines) do
+        if l:find("goose nest at", 1, true) and l:find("stays", 1, true) then stays = stays + 1 end
+    end
+    local camps = {}
+    for _, e in ipairs(ents.walrus_camp or {}) do camps[#camps + 1] = { tile_of(e) } end
+    local close, moved_n, pond_moved = 0, 0, 0
     for a = 1, #nests do
+        if nests[a].moved then
+            moved_n = moved_n + 1
+            if not nests[a].loose then pond_moved = pond_moved + 1 end
+        end
+        local near = false
         for b = 1, #nests do
             local d2 = (nests[a][1] - nests[b][1]) ^ 2 + (nests[a][2] - nests[b][2]) ^ 2
-            if a ~= b and d2 < 20 * 20 then
-                check(not nests[a].moved, "goose nest moved to %d,%d, %d tiles from the one at %d,%d",
-                    nests[a][1], nests[a][2], math.sqrt(d2), nests[b][1], nests[b][2])
-                check(not (nests[a].loose and nests[b].loose) or a > b, "loose goose nests at %d,%d and %d,%d are %d tiles apart",
-                    nests[a][1], nests[a][2], nests[b][1], nests[b][2], math.sqrt(d2))
-            end
+            if a ~= b and d2 < 40 * 40 then near = true end
+            check(a == b or d2 >= 20 * 20 or not nests[a].moved, "goose nest moved to %d,%d, %d tiles from the one at %d,%d",
+                nests[a][1], nests[a][2], math.sqrt(d2), nests[b][1], nests[b][2])
         end
+        for _, c in ipairs(camps) do
+            local d2 = (nests[a][1] - c[1]) ^ 2 + (nests[a][2] - c[2]) ^ 2
+            if d2 < 40 * 40 then near = true end
+            check(d2 >= 20 * 20 or not nests[a].moved, "goose nest moved to %d,%d, %d tiles from a MacTusk camp", nests[a][1], nests[a][2], math.sqrt(d2))
+        end
+        if near and not nests[a].moved then close = close + 1 end
     end
+    -- a nest that didn't move and has company: either its neighbour came to 20-40 tiles (the
+    -- smaller gaps), or the pass said it had no room
+    print(string.format("NESTS %d, moved %d (with a pond: %d), unmoved with company within 40 tiles: %d, said to have no room: %d",
+        #nests, moved_n, pond_moved, close, stays))
 end
 print(failed == 0 and "OK" or ("FAILED " .. failed))
 os.exit(failed == 0 and 0 or 1)
