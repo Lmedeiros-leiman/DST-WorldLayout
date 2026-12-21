@@ -356,19 +356,25 @@ if opts.spread_nests then
         local near = false
         for b = 1, #nests do
             local d2 = (nests[a][1] - nests[b][1]) ^ 2 + (nests[a][2] - nests[b][2]) ^ 2
-            if a ~= b and d2 < 40 * 40 then near = true end
+            if a ~= b and d2 < 40 * 40 then
+                near = true
+                -- two that both stayed this close: the pass must have said one had no room
+                check(nests[a].moved or nests[b].moved or stays > 0, "goose nests at %d,%d and %d,%d both stayed, %d tiles apart",
+                    nests[a][1], nests[a][2], nests[b][1], nests[b][2], math.sqrt(d2))
+            end
             check(a == b or d2 >= 20 * 20 or not nests[a].moved, "goose nest moved to %d,%d, %d tiles from the one at %d,%d",
                 nests[a][1], nests[a][2], math.sqrt(d2), nests[b][1], nests[b][2])
         end
         for _, c in ipairs(camps) do
             local d2 = (nests[a][1] - c[1]) ^ 2 + (nests[a][2] - c[2]) ^ 2
-            if d2 < 40 * 40 then near = true end
+            if d2 < 40 * 40 then
+                near = true
+                check(nests[a].moved or stays > 0, "goose nest at %d,%d stayed %d tiles from a MacTusk camp", nests[a][1], nests[a][2], math.sqrt(d2))
+            end
             check(d2 >= 20 * 20 or not nests[a].moved, "goose nest moved to %d,%d, %d tiles from a MacTusk camp", nests[a][1], nests[a][2], math.sqrt(d2))
         end
         if near and not nests[a].moved then close = close + 1 end
     end
-    -- a nest that didn't move and has company: either its neighbour came to 20-40 tiles (the
-    -- smaller gaps), or the pass said it had no room
     print(string.format("NESTS %d, moved %d (with a pond: %d), unmoved with company within 40 tiles: %d, said to have no room: %d",
         #nests, moved_n, pond_moved, close, stays))
 end
