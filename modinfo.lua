@@ -88,6 +88,16 @@ configuration_options = {
         default = 1,
     },
     {
+        name = "arena_wormhole",
+        label = "Wormhole shuts in the Scion fight",
+        hover = "While Wagstaff's Celestial Scion fight holds players in its arena, a wormhole in or next to the arena shuts, and so does the one it leads to. Only the rare island wormhole on Pearl's island can stand there.",
+        options = {
+            { description = "Yes", data = true },
+            { description = "No", data = false },
+        },
+        default = true,
+    },
+    {
         name = "spread_nests",
         label = "Goose nests spread out",
         hover = "Moose/Goose nests that crowd each other or a MacTusk camp move to parts of the mainland with no landmark, camp or nest, so every end of the map gets a reason to visit.",

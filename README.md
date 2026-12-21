@@ -1,6 +1,6 @@
 # World Layout
 
-A Don't Starve Together server mod, named "Good World Gen tweaks" in game. Players download nothing. It changes world generation only, so it acts when a world is generated; existing saves keep their layout.
+A Don't Starve Together server mod, named "Good World Gen tweaks" in game. Players download nothing. It changes world generation, so it acts when a world is generated and existing saves keep their layout; the one thing it does while the game runs is shut a wormhole during the Scion fight (below).
 
 ## What it does
 
@@ -25,6 +25,7 @@ A Don't Starve Together server mod, named "Good World Gen tweaks" in game. Playe
 - No wormhole within 15 walking tiles of a spider den, a hound mound, a MacTusk camp, a chess piece, a goose nest and the like, none within 20 tiles of a MacTusk camp even across water (the hunting party roams 10 tiles from the camp and goes after players 10 tiles from itself), none within 18 tiles of a meteor field's centre (showers reach 17), and none within 5 tiles of a tallbird nest.
 - A wormhole goes on a free tile with land on every side, at least 2 tiles from a road or trail. Trees, grass, rocks and other common things in the 3 by 3 tiles around it are removed; anything else within two tiles rules the spot out.
 - **Rare island wormhole** (option, one world in 100): one of the six pairs keeps one end and has the other on Moon Quay (on the island itself, never a dock), on Pearl's island or on the main Lunar Island. The three islands are equally likely. Nothing on the island is removed for it: it takes an empty tile.
+- **Wormhole shuts in the Scion fight** (option, on): Wagstaff's Celestial Scion fight is built on Pearl's old island and holds its players inside a barrier until the boss is beaten or the fight resets. The game keeps blink staffs, Wortox and the like from crossing that barrier, but not wormholes, and an island wormhole on Pearl's island stands inside the arena. So while the barrier is up, a wormhole inside the arena or within a tile of its wall closes (it plays its closing animation and offers no Jump In, as when nobody is near), and so does the wormhole it leads to: nobody jumps out and nobody pops in. Winona's map jump can't pick it as an exit either. A jump already started fails and the player hops back out, with no sanity lost. Both ends open again when the barrier comes down, also after a server restart mid-fight. Only wormholes are touched, never the caves' tentacle pillars, and in a world with no wormhole near the arena it does nothing.
 
 **Goose nests spread out** (option). The game drops a Moose/Goose nest into each of several biomes, and some worlds also get a breeding ground with four nests in one room, so some ends of the map have two or three nests, or a nest beside a MacTusk camp, and others have nothing. A nest with another nest or a MacTusk camp within 40 tiles is moved to the land farthest from every landmark, camp and other nest: a reason to go back there each spring. A part of the map that has a landmark (the Oasis, Dragonfly, the Pig King) already has its reason, so it doesn't need a goose; a wormhole or a cave entrance is a way to travel, not a reason, and doesn't count. When suitable land more than 70 walking tiles from every landmark, camp and nest is still left after that, up to two more nests move there: the ones standing closest (within 35 tiles) to a landmark, a camp or another nest, one without a pond first. A moved nest only goes onto grass, forest or deciduous turf in a biome that is at least a tenth such turf, so never into a desert or a swamp nor onto the grass around the Oasis, 40 tiles from every other nest and camp (30, then 20, when there is no such place), 15 from a wormhole, 2 from a road and out of reach of meteor showers. Of two nests the one with a pond beside it stays; a moved nest that had a pond leaves it and its berry bushes behind. The game puts a goose on half of the nests each spring (rounded up), so not every nest is visited every year.
 
@@ -41,6 +42,7 @@ A piece that doesn't fit, or fails to place, is left to vanilla. A world whose o
 | `ocean_extras` | on | Fill the emptiest open ocean with vanilla pieces (works with `ocean_pieces` off too) |
 | `wormhole_areas` | on | 12 wormholes in four linked areas instead of the game's 8 |
 | `island_wormhole` | 1 in 100 | One wormhole leads to an ocean island: never, 1 world in 100, or always (needs `wormhole_areas`) |
+| `arena_wormhole` | on | While the Scion fight's barrier is up, shut any wormhole in or next to the arena, and the one it leads to (acts while the game runs, on old saves too) |
 | `spread_nests` | on | Move goose nests that have another nest or a MacTusk camp within 40 tiles, and up to two more, to the parts of the mainland with no landmark, camp or nest |
 | `debug_map` | off | Print the tile map to the server log (for the tests) |
 
@@ -48,7 +50,7 @@ A piece that doesn't fit, or fails to place, is left to vanilla. A world whose o
 
 | To | Run |
 |---|---|
-| Test | `test/gen.sh` then `test/check.py` (needs a local dedicated server; see [test/](test)). `lua5.1 test/land_offline.lua <save>` runs the land placement on a saved world without the game and checks the result |
+| Test | `test/gen.sh` then `test/check.py` (needs a local dedicated server; see [test/](test)). `lua5.1 test/land_offline.lua <save>` runs the land placement on a saved world without the game and checks the result; `lua5.1 test/arena_wormhole_offline.lua` checks the Scion fight wormhole with the game's own teleporter and arena code |
 | Build an upload | `tools/pack.sh`, upload `build/world-layout/` with `preview.png` as the Workshop preview, then `tools/pack.sh --record test` (or `live`) |
 
 Workshop item ids are in `workshop.ids`, every upload in `releases.txt`.

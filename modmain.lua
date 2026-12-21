@@ -1,0 +1,102 @@
+-- While the game runs (modworldgenmain.lua and land.lua act only when a world is generated).
+--
+-- Scaredy wormhole: Wagstaff's Celestial Scion fight holds its players inside an arena built on
+-- Pearl's old island, and the rare island wormhole (land.lua) can stand there. The game keeps
+-- blink staffs, Wortox and the like from crossing the arena's barrier, but not wormholes. So
+-- while the barrier is up, a wormhole inside the arena or within NEAR of its wall shuts, and so
+-- does the wormhole it leads to: nobody jumps out, nobody pops in. Both open again when the
+-- barrier comes down (the boss beaten, or the fight reset). Shutting uses only what a wormhole
+-- already does: it closes like a wormhole with nobody near and offers no Jump In.
+--
+-- The game's facts are in RESEARCH.md ("Scion fight").
+
+if not GetModConfigData("arena_wormhole") then
+    return
+end
+
+local G = GLOBAL
+
+local NEAR = 4      -- units past the arena's wall: a player jumps in from about 1.7 units from its centre, so 4 is ample
+local REACH = 42    -- units from the arena's centre that hold all of it plus NEAR (its widest corner is 28 by 20)
+local RETRIES = 30  -- frames to wait for the arena's place on load
+
+local shut = {}     -- wormholes this file shut, to open again
+
+local function where(w)
+    local x, _, z = w.Transform:GetWorldPosition()
+    return string.format("(%d, %d)", x, z)
+end
+
+local function close(w)
+    local tp = w.components.teleporter
+    if shut[w] or tp == nil or not tp:GetEnabled() then
+        return
+    end
+    shut[w] = true
+    tp:SetEnabled(false)            -- drops the "teleporter" tag: no Jump In, and coming near no longer opens it
+    w:RemoveTag("wormhole")         -- Winona's map jump picks its exit among the entities with this tag
+    if w.sg ~= nil and w.sg:HasStateTag("open") then
+        w.sg:GoToState("closing")
+    end
+end
+
+local function open(w)
+    w.components.teleporter:SetEnabled(true)
+    w:AddTag("wormhole")
+    -- it opens when a player comes near; one already standing there wouldn't trigger that
+    if w.components.playerprox ~= nil and w.components.playerprox:IsPlayerClose() and not w.sg:HasStateTag("open") then
+        w.sg:GoToState("opening")
+    end
+end
+
+local function refresh(world, tries)
+    local map = world.Map
+    if not map:IsWagPunkArenaBarrierUp() then
+        local n = 0
+        for w in pairs(shut) do
+            if w:IsValid() then
+                open(w)
+                n = n + 1
+            end
+        end
+        if n > 0 then
+            print(string.format("[WorldLayout] Scion fight over: %d wormholes open again", n))
+        end
+        shut = {}
+        return
+    end
+
+    -- On load the barrier's flag can be set before the arena's floor marker gives the arena its
+    -- place: both wait a frame for the world's network, and the manager asks first. So wait for it.
+    local cx, cz = map:GetWagPunkArenaCenterXZ()
+    if cx == nil then
+        if tries < RETRIES then
+            world:DoTaskInTime(0, refresh, tries + 1)
+        else
+            print("[WorldLayout] Scion fight: the arena has no place, wormholes left as they are")
+        end
+        return
+    end
+
+    for _, w in ipairs(G.TheSim:FindEntities(cx, 0, cz, REACH, { "wormhole" })) do
+        local x, _, z = w.Transform:GetWorldPosition()
+        if w.prefab == "wormhole" and w.components.teleporter ~= nil
+            and (map:IsPointInWagPunkArena(x, 0, z) or map:IsXZWithThicknessInWagPunkArena(x, z, NEAR)) then
+            local other = w.components.teleporter:GetTarget()
+            close(w)
+            if other ~= nil and other:IsValid() and other.prefab == "wormhole" then
+                close(other)
+            end
+            print(string.format("[WorldLayout] Scion fight: wormhole at %s shut, and its other end at %s",
+                where(w), other ~= nil and other:IsValid() and where(other) or "none"))
+        end
+    end
+end
+
+-- Forest only: caves have no arena, and their tentacle pillars are teleporters too.
+AddPrefabPostInit("forest", function(world)
+    if not world.ismastersim then
+        return
+    end
+    world:ListenForEvent("ms_wagpunk_barrier_isactive", function(inst) refresh(inst, 0) end)
+end)
