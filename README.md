@@ -32,13 +32,14 @@ A Don't Starve Together server mod, named "Good World Gen tweaks" in game. Playe
 **Swamp zones** (option). The game scatters the swamp's things evenly over all of it, so the edge of a swamp is as deadly as its middle and nothing draws a player further in. The mod puts the same things in three zones, by how far a tile is from the swamp's border:
 
 - **Edge** (about the outer third of the swamp, at least 3 tiles deep): four in five of the marsh trees and spiky bushes. No tentacle, merm house or spider den is moved here.
-- **Middle**: merm houses in groups of up to 4 and spider dens in groups of up to 3. Where there is a group of each, the spider group stands 6 to 9 tiles from the merm group, so the two share a border. A quarter of the tentacles and half the ponds are here too.
+- **Middle**: merm houses in groups of up to 4 and spider dens in groups of up to 3. Where there is a group of each, the spider group is put 6 to 9 tiles from the merm group, so the two share a border. A quarter of the tentacles and half the ponds are here too.
 - **Centre**: the reeds, on the deepest tiles, with three quarters of the tentacles around them, one within 2 tiles of each reed where there is room. The other ponds.
 - The last fifth of the trees and bushes stands thinly over the middle and the centre.
+- These are first choices. In a cramped swamp a house or den takes the nearest free tile to its group, a spider group any place in the middle or the centre, and a reed a tile further out. The distances from the border, the way through and the roads always hold.
 - The layout follows the swamp's kind. A swamp with land on one side is a dead end and gets rings from its border inwards. A swamp with land on two or more sides is also the way from one to the other: the route from its widest side to each of the others counts as border too, along the swamp's road when one joins them and along the shortest walk when none does. Trees and bushes line that route, tentacles keep 3 tiles off it, merm houses and spider dens 6.
 - Nothing is added or removed. Mushrooms, evergreens, pig heads and everything else in the swamp stays where it was. Roads stay clear for 2 tiles on each side.
 - Set pieces stay as they are: the reed field ringed by tentacles, the skeleton in its ring of tentacles, the rotted base, sinkholes, Touch Stones. So does everything within 2 tiles of a set piece's own tentacle, reed, tree or pond and everything next to its bare ground, which can leave one of the game's tentacles standing at the swamp's edge.
-- The swamp is all the marsh turf joined to the swamp biome's marsh. A swamp under 600 tiles, or too narrow for three zones, is left as the game made it.
+- The swamp is all the marsh turf joined to the swamp biome's marsh. A swamp under 600 tiles, or too narrow for three zones, is left as the game made it, and so is any swamp when the plan fails or the world's roads can't be read.
 - It runs before the wormholes and goose nests are planned, so those keep their distances from where the tentacles, merms and spiders end up.
 
 A piece that doesn't fit, or fails to place, is left to vanilla. A world whose ocean doesn't have a piece (the classic task set) doesn't get it. When the wormhole areas don't fit (too little land, no room for a wormhole), the world keeps the game's own 8 wormholes. Caves are untouched.

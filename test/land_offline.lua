@@ -5,7 +5,8 @@
 -- "NEST" line per goose nest, in tile coordinates. Exits nonzero when a check fails.
 -- Options: wormhole_areas, island_wormhole, spread_nests, swamp_zones (as in modinfo.lua), seed.
 -- plant=1 makes a 6x6 square of the swamp a set piece's ground (off the rooms' lists), to check
--- that nothing in or beside it is moved.
+-- that nothing in or beside it is moved. With swamp_zones on, a swamp the pass leaves as the
+-- game made it fails the run, unless swamp_left=1 says this world's swamp is one it can't do.
 -- Roads come from the save (map.roads), served through a stand-in for WorldSim:GetRoad.
 -- The game's scripts folder ($DST_SCRIPTS, default ~/.cache/dsttest/scripts) gives the spots the
 -- game builds on later; without it that one check is skipped and says so.
@@ -13,12 +14,12 @@
 
 local path = assert(arg[1], "usage: lua5.1 test/land_offline.lua <save file> [key=value ...]")
 local opts = { wormhole_areas = true, island_wormhole = 1, spread_nests = true, swamp_zones = true, debug_map = true }
-local seed, plant
+local seed, plant, swamp_left
 for k = 2, #arg do
     local key, v = arg[k]:match("^([%w_]+)=(.*)$")
     assert(key, "bad option " .. arg[k])
     if v == "true" then v = true elseif v == "false" then v = false else v = assert(tonumber(v), "bad value " .. arg[k]) end
-    if key == "seed" then seed = v elseif key == "plant" then plant = v else opts[key] = v end
+    if key == "seed" then seed = v elseif key == "plant" then plant = v elseif key == "swamp_left" then swamp_left = v else opts[key] = v end
 end
 
 local fh = assert(io.open(path, "rb"))
@@ -504,7 +505,7 @@ end
 -- The swamp's zones. What the pass logged is used for two things only: how deep it says its
 -- zones are, and the way through; the swamp, its border and the depths are worked out here.
 do
-    local zones, cleared
+    local zones, cleared, left
     local way = {}
     local t1, t2
     for _, l in ipairs(lines) do
@@ -515,6 +516,7 @@ do
             for x, y in body:gmatch("(%d+),(%d+)") do way[#way + 1] = y * w + x end
         end
         cleared = cleared or tonumber(l:match("cleared (%d+) plants"))
+        left = left or l:match("swamp: left as the game made it %((.*)%)")
     end
     local there = {}   -- still in the world: the wormholes and nests clear plants from their spots
     for _, p in ipairs(SWAMP_THINGS) do
@@ -526,6 +528,11 @@ do
     end
     check(opts.swamp_zones or #moved == 0, "%d of the swamp's things moved with the option off", #moved)
     check(zones ~= nil or #moved == 0, "%d of the swamp's things moved but the pass logged no zones", #moved)
+    if opts.swamp_zones then
+        check(zones ~= nil or (swamp_left and left ~= nil), "the swamp was not rearranged: %s", left or "the pass said nothing about it")
+        check(zones == nil or #moved > 0, "the pass logged zones and moved nothing")
+        if left then print("SWAMP left as the game made it: " .. left) end
+    end
     -- nothing added, nothing taken away (the wormholes and nests clear plants from their spots)
     for _, p in ipairs(SWAMP_THINGS) do
         local now = #(ents[p] or {})
@@ -638,19 +645,8 @@ do
                 end
             end
         end
-        local holds_other = {}   -- tiles of everything that is not one of the swamp's moved things
         local is_moved = {}
-        do
-            for _, b in ipairs(moved) do is_moved[b.e] = true end
-            for _, list in pairs(ents) do
-                for _, e in ipairs(list) do
-                    if type(e) == "table" and e.x and e.z and not is_moved[e] then
-                        local x, y = tile_of(e)
-                        holds_other[y * w + x] = true
-                    end
-                end
-            end
-        end
+        for _, b in ipairs(moved) do is_moved[b.e] = true end
         local of, bigs = {}, {}
         for _, p in ipairs(SWAMP_THINGS) do of[p] = {} end
         local least = { tentacle = math.huge, mermhouse = math.huge, spiderden = math.huge }
@@ -659,7 +655,6 @@ do
             local i = y * w + x
             of[b.prefab][#of[b.prefab] + 1] = i
             check(swamp[i] and tiles[i] == T.MARSH, "%s moved to %d,%d: not marsh in the swamp", b.prefab, x, y)
-            check(not holds_other[i], "%s moved to %d,%d, where something else stood and stands", b.prefab, x, y)
             check(standing[i] == 1, "%s moved to %d,%d, where %d things stand", b.prefab, x, y, standing[i] or 0)
             check(road_dist(x, y) >= 1.5, "%s moved to %d,%d, %.1f tiles from a road", b.prefab, x, y, road_dist(x, y))
             local cx, cz = (x - w / 2) * 4, (y - h / 2) * 4

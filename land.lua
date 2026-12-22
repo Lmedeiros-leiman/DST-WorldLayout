@@ -288,10 +288,12 @@ local function read_roads(m)
     local road = {}
     local points = 0
     local index, count = 0, 1
+    m.roads_read = true
     while index < count do
         local ok, num, _, xs, ys = G.pcall(ws.GetRoad, ws, index, false)
         if not ok or type(num) ~= "number" or type(xs) ~= "table" or type(ys) ~= "table" then
             log("error reading the roads, wormholes and nests are placed without regard to them: %s", tostring(num))
+            m.roads_read = false
             break
         end
         count = math.min(num, 1000)
@@ -1733,28 +1735,50 @@ local function land_pass(root, entities, width, height)
     local seed = G.tonumber(G.rawget(G, "SEED")) or 1
 
     -- The swamp first: the rest is planned around where its dangers end up.
-    if SWAMP then
+    if SWAMP and not m.roads_read then
+        log("swamp: left as the game made it (its roads could not be read)")
+    elseif SWAMP then
         local rng = make_rng(seed + 104729)
-        local ok, moves, info = G.pcall(plan_swamp, m, entities, rng)
-        if ok and moves ~= nil then
+        -- the plan, every new position and every line for the log, before a record changes
+        local ok, moves, info, lines = G.pcall(function()
+            local moves, info = plan_swamp(m, entities, rng)
+            if moves == nil then return nil, info end
             for _, mv in ipairs(moves) do
                 -- within a tile as the game puts a room's things: up to 1 unit off its centre
                 local x, z = world_xz(m, mv[2])
-                mv[1].x = math.floor((x + rng() * 2 - 1) * 100) / 100
-                mv[1].z = math.floor((z + rng() * 2 - 1) * 100) / 100
+                mv[3] = math.floor((x + rng() * 2 - 1) * 100) / 100
+                mv[4] = math.floor((z + rng() * 2 - 1) * 100) / 100
             end
-            index_entities(m, entities)
-            log("swamp: %d tiles, %s; edge zone %d tiles (to %.1f tiles deep), middle zone %d (to %.1f), centre %d (to %.1f)",
-                info.tiles, info.sides >= 2 and string.format("a way through between %d sides", info.sides)
-                    or info.sides == 1 and "a dead end with one side to the land" or "no way in from the land",
-                info.sizes[1], info.t1, info.sizes[2], info.t2, info.sizes[3], info.deepest)
-            log("swamp: rearranged %d things (%s; %d merm groups, %d spider groups); %d in or beside set pieces left alone",
-                #moves, info.counts, info.groups[1], info.groups[2], info.left)
+            local lines = {
+                string.format("swamp: %d tiles, %s; edge zone %d tiles (to %.1f tiles deep), middle zone %d (to %.1f), centre %d (to %.1f)",
+                    info.tiles, info.sides >= 2 and string.format("a way through between %d sides", info.sides)
+                        or info.sides == 1 and "a dead end with one side to the land" or "no way in from the land",
+                    info.sizes[1], info.t1, info.sizes[2], info.t2, info.sizes[3], info.deepest),
+                string.format("swamp: rearranged %d things (%s; %d merm groups, %d spider groups); %d in or beside set pieces left alone",
+                    #moves, info.counts, info.groups[1], info.groups[2], info.left),
+            }
             if DEBUG then
                 local list = {}
                 for _, i in ipairs(info.way) do list[#list + 1] = (i % m.w) .. "," .. math.floor(i / m.w) end
-                log("swamp: set pieces: %d bare tiles off the rooms' lists, %d of its things off their tile's centre; the way through: %s",
+                lines[3] = string.format("swamp: set pieces: %d bare tiles off the rooms' lists, %d of its things off their tile's centre; the way through: %s",
                     info.bare, info.loose, table.concat(list, " "))
+            end
+            return moves, info, lines
+        end)
+        if ok and moves ~= nil then
+            local hard, any, at = m.hard, m.any, m.at
+            for _, mv in ipairs(moves) do
+                local e = mv[1]
+                mv[5], mv[6] = e.x, e.z
+                e.x, e.z = mv[3], mv[4]
+            end
+            local indexed, err = G.pcall(index_entities, m, entities)
+            if indexed then
+                for _, l in ipairs(lines) do log("%s", l) end
+            else
+                for _, mv in ipairs(moves) do mv[1].x, mv[1].z = mv[5], mv[6] end
+                m.hard, m.any, m.at = hard, any, at
+                log("error after the swamp plan, the swamp is put back as the game made it: %s", tostring(err))
             end
         elseif ok then
             log("swamp: left as the game made it (%s)", tostring(info))
