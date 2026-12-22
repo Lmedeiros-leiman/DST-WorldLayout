@@ -75,10 +75,10 @@ def check(tag):
     attempts = sum(1 for l in lines if "GWGT pre" in l)
     # errors in any attempt: a retry the mod caused is still a failure
     errors = [l for l in lines if mod_error(l) or "LUA ERROR" in l or ("PANIC" in l and OCEAN_PANIC.search(l))]
-    opts = {}
+    opts = {}  # from both lines of the attempt: the ocean pass logs one, the land pass another
     for l in last:
         if "options:" in l:
-            opts = dict(re.findall(r"(\w+)=(\S+)", l))
+            opts.update(re.findall(r"(\w+)=([^\s;]+)", l))
     pieces = opts.get("ocean_pieces") == "true"
     maps = render.load_maps(tag)
     pre, post = maps["pre"], maps.get("post")
