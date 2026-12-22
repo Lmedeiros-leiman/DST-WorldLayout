@@ -43,36 +43,42 @@ local function where(w)
     return string.format("(%d, %d)", x, z)
 end
 
-local function close(w)
-    local tp = w.components.teleporter
-    if shut[w] ~= nil or tp == nil then
+-- Takes a shut wormhole's icon off Winona's map: her map offers the jump only near an icon with
+-- this tag. A wormhole makes its icon a frame after it is made itself (prefabs/wormhole.lua), which
+-- on a save loaded mid-fight can be after it was shut, and of two tasks due the same frame either
+-- can run first: so this looks again each frame until the icon is there.
+local function hide_icon(w, was, tries)
+    if shut[w] ~= was then
         return
     end
-    -- One that something else had already disabled keeps that state afterwards, but loses the tag
-    -- all the same: the map jump doesn't look at whether its exit is enabled. Same for its trader.
-    local trader, icon = w.components.trader, w.hiddenglobalicon
-    local was = {
-        enabled = tp:GetEnabled(),
-        trader = trader ~= nil and trader.enabled,
-        icon = icon ~= nil and icon:HasTag("wormholetrackericon"),
-    }
-    shut[w] = was
-    w:RemoveTag("wormhole")         -- Winona's map jump picks its exit among the entities with this tag
-    if was.icon then
-        icon:RemoveTag("wormholetrackericon")   -- and her map offers the jump only near an icon with this one
-    elseif icon == nil then
-        -- A wormhole makes its icon a frame after it is made itself (prefabs/wormhole.lua), which on
-        -- a save loaded mid-fight can be after this: look again then.
-        w:DoTaskInTime(0, function()
-            try(function()
-                local late = w.hiddenglobalicon
-                if shut[w] == was and late ~= nil and late:HasTag("wormholetrackericon") then
-                    late:RemoveTag("wormholetrackericon")
-                    was.icon = true
-                end
-            end)
-        end)
+    local icon = w.hiddenglobalicon
+    if icon == nil then
+        if tries < RETRIES then
+            w:DoTaskInTime(0, function() try(hide_icon, w, was, tries + 1) end)
+        end
+    elseif icon:HasTag("wormholetrackericon") then
+        icon:RemoveTag("wormholetrackericon")
+        was.icon = true
     end
+end
+
+local function close(w)
+    local tp = w.components.teleporter
+    if tp == nil then
+        return
+    end
+    -- What it had on before is kept, to turn on again only that. One that something else had
+    -- already disabled keeps that state afterwards, but loses the tag all the same: the map jump
+    -- doesn't look at whether its exit is enabled. Same for its trader. One that failed to open
+    -- after the last fight still has its record, and is shut again with it.
+    local trader = w.components.trader
+    local was = shut[w]
+    if was == nil then
+        was = { enabled = tp:GetEnabled(), trader = trader ~= nil and trader.enabled, icon = false }
+        shut[w] = was
+    end
+    w:RemoveTag("wormhole")         -- Winona's map jump picks its exit among the entities with this tag
+    hide_icon(w, was, 0)
     if was.trader then
         trader:Disable()            -- it would take an item, fail to send it and drop it
     end

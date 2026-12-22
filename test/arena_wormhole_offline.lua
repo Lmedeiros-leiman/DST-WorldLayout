@@ -217,16 +217,17 @@ check(shut(inside) and shut(mainland), "load: shut once the arena has its place"
 barrier(false)
 check(untouched(inside) and untouched(mainland), "load: open again after the fight")
 
--- and a wormhole can get its map icon a frame after it was shut (prefabs/wormhole.lua makes it on
--- the wormhole's first frame)
+-- and a wormhole can get its map icon after it was shut (prefabs/wormhole.lua makes it on the
+-- wormhole's first frame, and that frame the mod's look can run before the wormhole's own task)
 do
     local icon = inside.hiddenglobalicon
     inside.hiddenglobalicon = nil
     barrier(true)
+    frame()
     inside.hiddenglobalicon = icon
     check(shut(inside) and on_map(inside), "load: a wormhole shut before it has its map icon")
     frame()
-    check(not on_map(inside), "load: the icon made a frame later is off the map too")
+    check(not on_map(inside), "load: the icon made later that frame is off the map too")
     barrier(false)
     check(untouched(inside) and on_map(inside), "load: and back on it after the fight")
 end
@@ -269,6 +270,16 @@ mainland.AddTag = add_tag
 check(not untouched(mainland), "(the one that failed is still shut)")
 barrier(false)
 check(untouched(mainland) and takes_item(mainland) and on_map(mainland), "it opens the next time the barrier is found down")
+-- one that opened halfway (its tag and icon back, then an error) is shut again by the next fight
+barrier(true)
+mainland.components.trader.Enable = function() error("no Enable") end
+barrier(false)
+mainland.components.trader.Enable = nil
+check(mainland:HasTag("wormhole") and on_map(mainland) and not takes_item(mainland), "(a wormhole opened halfway)")
+barrier(true)
+check(shut(mainland) and not on_map(mainland), "it is shut again whole when the next fight starts")
+barrier(false)
+check(untouched(mainland) and takes_item(mainland) and on_map(mainland), "and opens whole after it")
 
 -- the mod's own check on a map jump fails: the game's function still runs
 barrier(true)
