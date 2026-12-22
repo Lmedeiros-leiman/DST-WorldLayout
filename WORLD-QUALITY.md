@@ -230,6 +230,26 @@ No seasons and no sailing times in the first version. The 12 cached saves in `~/
 - Whether the edge refills under the centre and edge proposal.
 - What counts as a safe base area: which hazards, at what distance.
 
+## Parked: special biomes (2026-12-22)
+
+The owner finds default worlds samey ("mostly grass, trees and twigs. maybe some rocks"). Measured on 12 worlds: about 60% of the mainland is green turf, 9 of 20 biomes are over 90% green, and a world averages about 3,500 evergreens against 365 boulders, 5 marble trees and 4 Volt Goats.
+
+The idea: bring back areas the game's files hold but the default forest never uses, as special biomes only some worlds get, the way some worlds get twiggy trees. Parked by the owner on 2026-12-22: for now the work is organizing the biomes and set pieces a world already has. What was learned, for when it comes back (game build 765779, `map/tasks/forest.lua` and `map/rooms/forest/`):
+
+| Area | Task and room | Already in default worlds | Catch |
+|---|---|---|---|
+| Marble forest | `Chessworld`: `MarbleForest`, `ChessArea`, `ChessBarrens` | Only as small set pieces | Clockworks on about 3% of spots; locks make it attach late |
+| Tallbird field | `Lots-o-Tallbirds`: `TallbirdNests` | A nest or two per `Rocky` room | The task also brings two MacTusk camps; its keys were written for an adventure level |
+| Merm town | `Merms ahoy`: `MermTown` | `SlightlyMermySwamp`, a tenth of the merm houses | The task is 13 to 21 rooms, mostly spider marsh |
+| Charcoal forest | `The charcoal forest`: `BurntForest`, `BurntForestStart`, `BurntClearing` | No | `BurntForest` and `BurntForestStart` give the evergreen weight as a function, which the game's item picker (`pickspawnprefab`, `map/forest_map.lua`) can't add up; run on its own it errors. No world was generated with it |
+| Pig town | `PigTown`, `PigCity` | `PigKingdom` in every world, `PigVillage` in about half | `PigCity` adds a second Pig King and requires it |
+| Hound field | `HoundFields`: `Moundfield` | `HoundyBadlands` in every world, with twice the mounds | Nothing new |
+| Graveyard | `Necronomicon`: `Graveyard` | One `Graveyard` in every world | Nothing new |
+
+- The real additions would be marble forest, tallbird field and merm town, each as a small custom task that keeps only the special rooms. The game's own tasks drag in ordinary forest and marsh.
+- The twiggy tree roll (`prefabswaps.lua`) happens once per world before the tasks are chosen: three independent swaps at 25% each. A mod can roll the same way for a whole area in `AddTaskSetPreInitAny`, which runs before any task is queued.
+- Not checked: any of these generated in a world; what a task with no entry in `prefabs/tree_rock_data.lua` does to petrified tree loot.
+
 ## Not in scope
 
 - Frostjaw: it is placed at runtime, not at world generation ([RESEARCH.md](RESEARCH.md)).
