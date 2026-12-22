@@ -60,6 +60,18 @@ local function close(w)
     w:RemoveTag("wormhole")         -- Winona's map jump picks its exit among the entities with this tag
     if was.icon then
         icon:RemoveTag("wormholetrackericon")   -- and her map offers the jump only near an icon with this one
+    elseif icon == nil then
+        -- A wormhole makes its icon a frame after it is made itself (prefabs/wormhole.lua), which on
+        -- a save loaded mid-fight can be after this: look again then.
+        w:DoTaskInTime(0, function()
+            try(function()
+                local late = w.hiddenglobalicon
+                if shut[w] == was and late ~= nil and late:HasTag("wormholetrackericon") then
+                    late:RemoveTag("wormholetrackericon")
+                    was.icon = true
+                end
+            end)
+        end)
     end
     if was.trader then
         trader:Disable()            -- it would take an item, fail to send it and drop it
@@ -128,16 +140,20 @@ end
 refresh = function(world, tries)
     local map = world.Map
     if not map:IsWagPunkArenaBarrierUp() then
+        -- One that fails to open doesn't keep the others shut. It stays in the list, with what it
+        -- had on before, and is tried again the next time the barrier is found down.
         local n = 0
         for w, was in pairs(shut) do
-            if w:IsValid() and try(open, w, was) then   -- one that fails doesn't keep the others shut
+            if not w:IsValid() then
+                shut[w] = nil
+            elseif try(open, w, was) then
+                shut[w] = nil
                 n = n + 1
             end
         end
         if n > 0 then
             print(string.format("[WorldLayout] Scion fight over: %d wormholes open again", n))
         end
-        shut = {}
         return
     end
 

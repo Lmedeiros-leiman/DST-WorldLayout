@@ -40,6 +40,7 @@ local function entity(prefab, x, z, tags)
     function e:RemoveTag(t) self.tags[t] = nil end
     function e:IsValid() return self.valid end
     function e:PushEvent() end
+    e.DoTaskInTime = DoTaskInTime
     e.Transform = { GetWorldPosition = function() return x, 0, z end }
     ents[#ents + 1] = e
     return e
@@ -216,6 +217,20 @@ check(shut(inside) and shut(mainland), "load: shut once the arena has its place"
 barrier(false)
 check(untouched(inside) and untouched(mainland), "load: open again after the fight")
 
+-- and a wormhole can get its map icon a frame after it was shut (prefabs/wormhole.lua makes it on
+-- the wormhole's first frame)
+do
+    local icon = inside.hiddenglobalicon
+    inside.hiddenglobalicon = nil
+    barrier(true)
+    inside.hiddenglobalicon = icon
+    check(shut(inside) and on_map(inside), "load: a wormhole shut before it has its map icon")
+    frame()
+    check(not on_map(inside), "load: the icon made a frame later is off the map too")
+    barrier(false)
+    check(untouched(inside) and on_map(inside), "load: and back on it after the fight")
+end
+
 -- an arena that never gets a place: it gives up
 helper.arena_active:set(false)
 barrier(true)
@@ -251,6 +266,9 @@ mainland.AddTag = function() error("no AddTag") end
 check(pcall(barrier, false) and errors_logged() == 1 and untouched(inside) and untouched(far_end),
     "a wormhole that fails to open is logged, the others open")
 mainland.AddTag = add_tag
+check(not untouched(mainland), "(the one that failed is still shut)")
+barrier(false)
+check(untouched(mainland) and takes_item(mainland) and on_map(mainland), "it opens the next time the barrier is found down")
 
 -- the mod's own check on a map jump fails: the game's function still runs
 barrier(true)
