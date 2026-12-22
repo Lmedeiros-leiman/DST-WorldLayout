@@ -74,8 +74,9 @@ end
 
 local function open(w, was)
     w:AddTag("wormhole")
-    if was.icon and w.hiddenglobalicon:IsValid() then
-        w.hiddenglobalicon:AddTag("wormholetrackericon")
+    local icon = w.hiddenglobalicon
+    if was.icon and icon ~= nil and icon:IsValid() then
+        icon:AddTag("wormholetrackericon")
     end
     if was.trader then
         w.components.trader:Enable()
