@@ -108,9 +108,19 @@ configuration_options = {
         default = true,
     },
     {
+        name = "swamp_zones",
+        label = "Swamp zones",
+        hover = "Rearrange the swamp's own things: marsh trees and spiky bushes along its edges, merm houses and spider dens in groups further in, tentacles and reeds in the middle. Nothing is added or removed, and set pieces stay as they are.",
+        options = {
+            { description = "Yes", data = true },
+            { description = "No", data = false },
+        },
+        default = true,
+    },
+    {
         name = "debug_map",
         label = "Debug: tile map in the log",
-        hover = "Print the generated tile map, and the tiles the island wormhole keeps off, to the server log. For testing only.",
+        hover = "Print the generated tile map, the tiles the island wormhole keeps off and the swamp's way through to the server log. For testing only.",
         options = {
             { description = "No", data = false },
             { description = "Yes", data = true },

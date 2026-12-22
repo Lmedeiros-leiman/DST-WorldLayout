@@ -3,20 +3,23 @@
 -- The save's wormholes are turned back into markers (the state land.lua sees in the game), the
 -- pass runs, and the result is checked and printed: one "PAIR" line per wormhole pair and one
 -- "NEST" line per goose nest, in tile coordinates. Exits nonzero when a check fails.
--- Options: wormhole_areas, island_wormhole, spread_nests (as in modinfo.lua), seed.
+-- Options: wormhole_areas, island_wormhole, spread_nests, swamp_zones (as in modinfo.lua), seed.
+-- plant=1 makes a 6x6 square of the swamp a set piece's ground (off the rooms' lists), to check
+-- that nothing in or beside it is moved. With swamp_zones on, a swamp the pass leaves as the
+-- game made it fails the run, unless swamp_left=1 says this world's swamp is one it can't do.
 -- Roads come from the save (map.roads), served through a stand-in for WorldSim:GetRoad.
 -- The game's scripts folder ($DST_SCRIPTS, default ~/.cache/dsttest/scripts) gives the spots the
 -- game builds on later; without it that one check is skipped and says so.
 -- Run from the mod's folder. A save is code: it is run with no globals.
 
 local path = assert(arg[1], "usage: lua5.1 test/land_offline.lua <save file> [key=value ...]")
-local opts = { wormhole_areas = true, island_wormhole = 1, spread_nests = true, debug_map = true }
-local seed
+local opts = { wormhole_areas = true, island_wormhole = 1, spread_nests = true, swamp_zones = true, debug_map = true }
+local seed, plant, swamp_left
 for k = 2, #arg do
     local key, v = arg[k]:match("^([%w_]+)=(.*)$")
     assert(key, "bad option " .. arg[k])
     if v == "true" then v = true elseif v == "false" then v = false else v = assert(tonumber(v), "bad value " .. arg[k]) end
-    if key == "seed" then seed = v else opts[key] = v end
+    if key == "seed" then seed = v elseif key == "plant" then plant = v elseif key == "swamp_left" then swamp_left = v else opts[key] = v end
 end
 
 local fh = assert(io.open(path, "rb"))
@@ -82,6 +85,14 @@ for _, e in ipairs(ents.moose_nesting_ground or {}) do
     nests_before[#nests_before + 1] = { e = e, x = e.x, z = e.z, loose = loose }
 end
 
+-- the swamp's things as the game placed them
+local SWAMP_THINGS = { "marsh_tree", "marsh_bush", "tentacle", "reeds", "pond_mos", "mermhouse", "spiderden" }
+local swamp_before, swamp_count = {}, {}
+for _, p in ipairs(SWAMP_THINGS) do
+    swamp_count[p] = #(ents[p] or {})
+    for _, e in ipairs(ents[p] or {}) do swamp_before[#swamp_before + 1] = { e = e, prefab = p, x = e.x, z = e.z } end
+end
+
 local Graph = {}
 function Graph.SwapOutWormholeMarkers(self, entities)   -- as map/network.lua links them
     local list, first = {}, nil
@@ -95,24 +106,66 @@ end
 -- the save's rooms: which tiles each one has (map.nodeidtilemap holds, per tile, the place of
 -- the room's name in map.topology.ids), served through stand-ins for Graph:GetNodes and
 -- WorldSim:GetPointsForSite
+-- A room no longer lists a tile the game put something on (graphnode.lua: ReserveTile), so
+-- those are left out here too. The squares the game took off for set pieces are not in a save.
 local ids = save.map.topology.ids
 local site_x, site_y, room_of = {}, {}, {}
+local holds = {}   -- tiles with something on them, before the pass
+for _, list in pairs(ents) do
+    for _, e in ipairs(list) do
+        if type(e) == "table" and e.x and e.z then
+            holds[math.floor(e.z / 4 + h / 2 + 0.5) * w + math.floor(e.x / 4 + w / 2 + 0.5)] = true
+        end
+    end
+end
 do
     local nraw_, n_ = decode(save.map.nodeidtilemap)
     local off_ = n_ - w * h * 2
     assert(off_ >= 0, "room map shorter than the map")
     for i = 0, w * h - 1 do
         local id = ids[nraw_[off_ + 2 * i + 1] + 256 * nraw_[off_ + 2 * i + 2]]
-        if id ~= nil and is_land(tiles[i]) then
-            room_of[i] = id
-            if site_x[id] == nil then site_x[id], site_y[id] = {}, {} end
-            site_x[id][#site_x[id] + 1] = i % w
-            site_y[id][#site_y[id] + 1] = math.floor(i / w)
-        end
+        if id ~= nil and is_land(tiles[i]) then room_of[i] = id end
     end
 end
 local function task_at(x, y)
     return room_of[y * w + x] and room_of[y * w + x]:match("^([^:]*)") or "?"
+end
+-- plant=1: the first 6x6 square of swamp with at least 4 of the swamp's things and 8 empty tiles
+local planted = {}   -- its tiles
+if plant then
+    local thing = {}
+    for _, b in ipairs(swamp_before) do
+        thing[math.floor(b.z / 4 + h / 2 + 0.5) * w + math.floor(b.x / 4 + w / 2 + 0.5)] = true
+    end
+    local found
+    for y = 8, h - 15 do
+        for x = 8, w - 15 do
+            if not found then
+                local n, empty, all = 0, 0, true
+                for dy = 0, 5 do
+                    for dx = 0, 5 do
+                        local i = (y + dy) * w + x + dx
+                        all = all and task_at(x + dx, y + dy) == "Squeltch"
+                        if thing[i] then n = n + 1 end
+                        if not holds[i] then empty = empty + 1 end
+                    end
+                end
+                if all and n >= 4 and empty >= 8 then found = { x, y } end
+            end
+        end
+    end
+    assert(found, "plant: no 6x6 square of swamp with 4 things in it")
+    for dy = 0, 5 do
+        for dx = 0, 5 do planted[(found[2] + dy) * w + found[1] + dx] = true end
+    end
+    print(string.format("PLANT a set piece's ground at %d,%d to %d,%d", found[1], found[2], found[1] + 5, found[2] + 5))
+end
+for i, id in pairs(room_of) do
+    if not holds[i] and not planted[i] then
+        if site_x[id] == nil then site_x[id], site_y[id] = {}, {} end
+        site_x[id][#site_x[id] + 1] = i % w
+        site_y[id][#site_y[id] + 1] = math.floor(i / w)
+    end
 end
 
 -- the save's roads, as WorldSim:GetRoad gives them: points in tiles
@@ -449,6 +502,286 @@ for _, p in ipairs(root.pairs or {}) do
     print(string.format("PAIR %d %d %d %d", ax, ay, bx, by))
 end
 
+-- The swamp's zones. What the pass logged is used for two things only: how deep it says its
+-- zones are, and the way through; the swamp, its border and the depths are worked out here.
+do
+    local zones, cleared, left
+    local way = {}
+    local t1, t2
+    for _, l in ipairs(lines) do
+        local a, b = l:match("swamp: %d+ tiles, .- edge zone %d+ tiles %(to ([%d.]+) tiles deep%), middle zone %d+ %(to ([%d.]+)%)")
+        if a then zones, t1, t2 = l, tonumber(a), tonumber(b) end
+        local body = l:match("swamp: set pieces: .- the way through: (.*)")
+        if body then
+            for x, y in body:gmatch("(%d+),(%d+)") do way[#way + 1] = y * w + x end
+        end
+        cleared = cleared or tonumber(l:match("cleared (%d+) plants"))
+        left = left or l:match("swamp: left as the game made it %((.*)%)")
+    end
+    local there = {}   -- still in the world: the wormholes and nests clear plants from their spots
+    for _, p in ipairs(SWAMP_THINGS) do
+        for _, e in ipairs(ents[p] or {}) do there[e] = true end
+    end
+    local moved = {}
+    for _, b in ipairs(swamp_before) do
+        if there[b.e] and (b.e.x ~= b.x or b.e.z ~= b.z) then moved[#moved + 1] = b end
+    end
+    check(opts.swamp_zones or #moved == 0, "%d of the swamp's things moved with the option off", #moved)
+    check(zones ~= nil or #moved == 0, "%d of the swamp's things moved but the pass logged no zones", #moved)
+    if opts.swamp_zones then
+        check(zones ~= nil or (swamp_left and left ~= nil), "the swamp was not rearranged: %s", left or "the pass said nothing about it")
+        check(zones == nil or #moved > 0, "the pass logged zones and moved nothing")
+        if left then print("SWAMP left as the game made it: " .. left) end
+    end
+    -- nothing added, nothing taken away (the wormholes and nests clear plants from their spots)
+    for _, p in ipairs(SWAMP_THINGS) do
+        local now = #(ents[p] or {})
+        if p == "marsh_tree" or p == "marsh_bush" then
+            check(now <= swamp_count[p] and swamp_count[p] - now <= (cleared or 0), "%d %s before, %d after", swamp_count[p], p, now)
+        else
+            check(now == swamp_count[p], "%d %s before, %d after", swamp_count[p], p, now)
+        end
+    end
+    if zones ~= nil then
+        local T = save.map.world_tile_map
+        -- the swamp: the marsh of its rooms and all the marsh joined to it
+        local swamp, border, q0 = {}, {}, {}
+        for i, id in pairs(room_of) do
+            if id:match("^([^:]*)") == "Squeltch" and tiles[i] == T.MARSH then swamp[i] = true; q0[#q0 + 1] = i end
+        end
+        while #q0 > 0 do
+            local i = table.remove(q0)
+            for _, j in ipairs({ i - 1, i + 1, i - w, i + w }) do
+                if tiles[j] == T.MARSH and not swamp[j] then swamp[j] = true; q0[#q0 + 1] = j end
+            end
+        end
+        local n_swamp = 0
+        for i in pairs(swamp) do
+            n_swamp = n_swamp + 1
+            local edge = false
+            for dy = -1, 1 do
+                for dx = -1, 1 do edge = edge or not swamp[i + dy * w + dx] end
+            end
+            if edge then border[#border + 1] = i end
+        end
+        -- depth: steps (8 ways) inside the swamp from its border and the way through.
+        -- The pass walks with a diagonal step counting 1.5, so its depth is 1 to 1.5 times this.
+        local depth, q = {}, {}
+        for _, i in ipairs(border) do depth[i] = 0; q[#q + 1] = i end
+        for _, i in ipairs(way) do
+            check(swamp[i], "the way through leaves the swamp at %d,%d", i % w, math.floor(i / w))
+            if depth[i] == nil then depth[i] = 0; q[#q + 1] = i end
+        end
+        local qh = 1
+        while qh <= #q do
+            local i = q[qh]; qh = qh + 1
+            for dy = -1, 1 do
+                for dx = -1, 1 do
+                    local j = i + dy * w + dx
+                    if swamp[j] and depth[j] == nil then depth[j] = depth[i] + 1; q[#q + 1] = j end
+                end
+            end
+        end
+        -- A swamp that is the only land between two parts of the mainland must get a way through
+        -- that reaches both. The parts: land without the swamp, pieces of 400 tiles or more that
+        -- touch the swamp along 3 tiles or more.
+        do
+            local part, parts = {}, {}
+            for i = 0, w * h - 1 do
+                if is_land(tiles[i]) and not swamp[i] and part[i] == nil then
+                    local q2, qh2 = { i }, 1
+                    part[i] = #parts + 1
+                    local touch = 0
+                    while qh2 <= #q2 do
+                        local c = q2[qh2]; qh2 = qh2 + 1
+                        if swamp[c - 1] or swamp[c + 1] or swamp[c - w] or swamp[c + w] then touch = touch + 1 end
+                        for dy = -1, 1 do
+                            for dx = -1, 1 do
+                                local j = c + dy * w + dx
+                                if j >= 0 and j < w * h and is_land(tiles[j]) and not swamp[j] and part[j] == nil then
+                                    part[j] = #parts + 1; q2[#q2 + 1] = j
+                                end
+                            end
+                        end
+                    end
+                    parts[#parts + 1] = { size = #q2, touch = touch }
+                end
+            end
+            local reached, sides = {}, 0
+            for _, i in ipairs(way) do
+                for _, j in ipairs({ i - 1, i + 1, i - w, i + w }) do
+                    if part[j] then reached[part[j]] = true end
+                end
+            end
+            local missed = 0
+            for k, p in ipairs(parts) do
+                if p.size >= 400 and p.touch >= 3 then
+                    sides = sides + 1
+                    if not reached[k] then missed = missed + 1 end
+                end
+            end
+            if sides >= 2 then
+                check(zones:find("a way through", 1, true) ~= nil, "the swamp lies between %d parts of the land but got no way through", sides)
+                check(missed == 0, "the way through does not reach %d of the %d parts of the land the swamp lies between", missed, sides)
+            end
+            print(string.format("SWAMP lies between %d parts of the land%s", sides, sides >= 2 and ": the only land from one to another" or ""))
+        end
+        local function nearest(i, list)   -- tiles, in a straight line
+            local best = math.huge
+            local x, y = i % w, math.floor(i / w)
+            for _, j in ipairs(list) do
+                local d = (j % w - x) ^ 2 + (math.floor(j / w) - y) ^ 2
+                if d < best then best = d end
+            end
+            return math.sqrt(best)
+        end
+        -- everything standing now, by tile
+        local standing = {}
+        for prefab, list in pairs(ents) do
+            for _, e in ipairs(list) do
+                if type(e) == "table" and e.x and e.z then
+                    local x, y = tile_of(e)
+                    standing[y * w + x] = (standing[y * w + x] or 0) + 1
+                end
+            end
+        end
+        local is_moved = {}
+        for _, b in ipairs(moved) do is_moved[b.e] = true end
+        local of, bigs = {}, {}
+        for _, p in ipairs(SWAMP_THINGS) do of[p] = {} end
+        local least = { tentacle = math.huge, mermhouse = math.huge, spiderden = math.huge }
+        for _, b in ipairs(moved) do
+            local x, y = tile_of(b.e)
+            local i = y * w + x
+            of[b.prefab][#of[b.prefab] + 1] = i
+            check(swamp[i] and tiles[i] == T.MARSH, "%s moved to %d,%d: not marsh in the swamp", b.prefab, x, y)
+            check(standing[i] == 1, "%s moved to %d,%d, where %d things stand", b.prefab, x, y, standing[i] or 0)
+            check(road_dist(x, y) >= 1.5, "%s moved to %d,%d, %.1f tiles from a road", b.prefab, x, y, road_dist(x, y))
+            local cx, cz = (x - w / 2) * 4, (y - h / 2) * 4
+            check(math.abs(b.e.x - cx) <= 1.01 and math.abs(b.e.z - cz) <= 1.01, "%s moved to %d,%d stands %.2f,%.2f off the tile's centre",
+                b.prefab, x, y, b.e.x - cx, b.e.z - cz)
+            if least[b.prefab] ~= nil then
+                -- off the border and the way through: a walking depth of 3 tiles is 2.8 in a straight line
+                local d = math.min(nearest(i, border), nearest(i, way))
+                least[b.prefab] = math.min(least[b.prefab], d)
+                check(d >= 2.8, "%s moved to %d,%d, %.1f tiles from the swamp's border or the way through", b.prefab, x, y, d)
+                check((depth[i] or 0) * 1.5 >= t1 - 1e-6, "%s moved to %d,%d in the edge zone (depth %d, the zone goes to %.1f)", b.prefab, x, y, depth[i] or 0, t1)
+                if b.prefab ~= "tentacle" then
+                    -- 6 walking tiles from the way through is 5.6 in a straight line
+                    check(nearest(i, way) >= 5.6, "%s moved to %d,%d, %.1f tiles from the way through", b.prefab, x, y, nearest(i, way))
+                end
+            end
+            if b.prefab == "pond_mos" or b.prefab == "mermhouse" or b.prefab == "spiderden" then bigs[#bigs + 1] = i end
+        end
+        for a = 1, #bigs do
+            for b = a + 1, #bigs do
+                local d = nearest(bigs[a], { bigs[b] })
+                check(d >= 3, "ponds, merm houses or spider dens at %d,%d and %d,%d are %.1f tiles apart", bigs[a] % w, math.floor(bigs[a] / w),
+                    bigs[b] % w, math.floor(bigs[b] / w), d)
+            end
+        end
+        -- trees and bushes at the edges, tentacles further in, reeds deepest
+        local function median(list)
+            local d = {}
+            for _, i in ipairs(list) do d[#d + 1] = depth[i] or 0 end
+            table.sort(d)
+            return d[math.ceil(#d / 2)] or 0
+        end
+        local plants = {}
+        for _, p in ipairs({ "marsh_tree", "marsh_bush" }) do
+            for _, i in ipairs(of[p]) do plants[#plants + 1] = i end
+        end
+        local at_edge = 0
+        for _, i in ipairs(plants) do
+            if (depth[i] or 0) < t1 then at_edge = at_edge + 1 end
+        end
+        check(#plants == 0 or at_edge >= 0.75 * #plants, "%d of %d trees and bushes in the edge zone", at_edge, #plants)
+        check(#plants == 0 or #of.tentacle == 0 or median(of.tentacle) > median(plants), "tentacles (depth %d) are no deeper than trees and bushes (%d)",
+            median(of.tentacle), median(plants))
+        check(#of.reeds == 0 or #of.tentacle == 0 or median(of.reeds) >= median(of.tentacle), "reeds (depth %d) are less deep than tentacles (%d)",
+            median(of.reeds), median(of.tentacle))
+        local guarded = 0
+        for _, i in ipairs(of.reeds) do
+            check((depth[i] or 0) * 1.5 >= t1 - 1e-6, "reeds moved to %d,%d in the edge zone", i % w, math.floor(i / w))
+            if nearest(i, of.tentacle) <= 3 then guarded = guarded + 1 end
+        end
+        check(#of.tentacle < #of.reeds or guarded >= 0.95 * #of.reeds, "%d of %d reeds have a tentacle within 3 tiles", guarded, #of.reeds)
+        -- merm houses and spider dens in groups, a spider group beside a merm group
+        local function grouped(list)
+            local n = 0
+            for a, i in ipairs(list) do
+                local rest = {}
+                for b, j in ipairs(list) do
+                    if a ~= b then rest[#rest + 1] = j end
+                end
+                if nearest(i, rest) <= 8 then n = n + 1 end
+            end
+            return n
+        end
+        check(#of.mermhouse < 2 or grouped(of.mermhouse) >= 0.8 * #of.mermhouse, "%d of %d merm houses have another within 8 tiles", grouped(of.mermhouse), #of.mermhouse)
+        check(#of.spiderden < 2 or grouped(of.spiderden) >= 0.8 * #of.spiderden, "%d of %d spider dens have another within 8 tiles", grouped(of.spiderden), #of.spiderden)
+        local rivals = math.huge
+        for _, i in ipairs(of.mermhouse) do rivals = math.min(rivals, nearest(i, of.spiderden)) end
+        check(#of.mermhouse == 0 or #of.spiderden == 0 or rivals <= 12, "the nearest spider den is %.1f tiles from a merm house", rivals)
+        -- Set pieces' things stand where their layout says, a room's within 1 unit of its tile's
+        -- centre: none of the swamp's things that stood further off was moved, nor anything within
+        -- 2 tiles of one (or of such a pond), and nothing was moved there.
+        local set_piece, n_set = {}, 0
+        for _, prefab in ipairs({ "marsh_tree", "marsh_bush", "tentacle", "reeds", "pond_mos", "mermhouse", "spiderden", "pond" }) do
+            for _, e in ipairs(ents[prefab] or {}) do
+                if type(e) == "table" and e.x and e.z and not is_moved[e] then
+                    local x, y = tile_of(e)
+                    if swamp[y * w + x] and (math.abs(e.x - (x - w / 2) * 4) > 1.011 or math.abs(e.z - (y - h / 2) * 4) > 1.011) then
+                        n_set = n_set + 1
+                        for dy = -2, 2 do
+                            for dx = -2, 2 do set_piece[(y + dy) * w + x + dx] = true end
+                        end
+                    end
+                end
+            end
+        end
+        local beside = 0
+        for _, b in ipairs(swamp_before) do
+            local bx, by = math.floor(b.x / 4 + w / 2 + 0.5), math.floor(b.z / 4 + h / 2 + 0.5)
+            local off = math.abs(b.x - (bx - w / 2) * 4) > 1.011 or math.abs(b.z - (by - h / 2) * 4) > 1.011
+            local stood = set_piece[by * w + bx]
+            if stood and swamp[by * w + bx] then beside = beside + 1 end
+            if there[b.e] then
+                check(not (off or stood) or (b.e.x == b.x and b.e.z == b.z), "%s at %d,%d, in or beside a set piece, was moved", b.prefab, bx, by)
+                local x, y = tile_of(b.e)
+                check((b.e.x == b.x and b.e.z == b.z) or not set_piece[y * w + x], "%s moved to %d,%d, beside a set piece's thing", b.prefab, x, y)
+            end
+        end
+        print(string.format("SETPIECES %d of the swamp's things off their tile's centre, %d in or beside them, none moved", n_set, beside))
+        -- a set piece's ground (plant=1): nothing on or next to its bare tiles moved, nothing moved there
+        local kept, n_planted = 0, 0
+        for i in pairs(planted) do
+            n_planted = n_planted + 1
+            if not holds[i] then
+                for _, b in ipairs(swamp_before) do
+                    local bx, by = math.floor(b.x / 4 + w / 2 + 0.5), math.floor(b.z / 4 + h / 2 + 0.5)
+                    local near = math.abs(bx - i % w) <= 1 and math.abs(by - math.floor(i / w)) <= 1
+                    if near then
+                        kept = kept + 1
+                        check(b.e.x == b.x and b.e.z == b.z, "%s at %d,%d beside a set piece's ground was moved", b.prefab, bx, by)
+                    end
+                    local x, y = tile_of(b.e)
+                    check(near or math.abs(x - i % w) > 1 or math.abs(y - math.floor(i / w)) > 1, "%s moved to %d,%d beside a set piece's ground", b.prefab, x, y)
+                end
+            end
+        end
+        if n_planted > 0 then
+            check(kept > 0, "the planted set piece had nothing beside it to keep")
+            local said = 0
+            for _, l in ipairs(lines) do said = tonumber(l:match("(%d+) in or beside set pieces left alone")) or said end
+            check(said > 0, "the pass left nothing alone beside the planted set piece")
+        end
+        print(string.format("SWAMP %d tiles, %d way tiles; moved %d of %d; trees and bushes in the edge zone %d of %d; nearest to border or way: tentacle %.1f, merm house %.1f, spider den %.1f tiles; depth (median) trees %d, tentacles %d, reeds %d; reeds with a tentacle within 3 tiles %d of %d; merm house to nearest den %.1f",
+            n_swamp, #way, #moved, #swamp_before, at_edge, #plants, least.tentacle, least.mermhouse, least.spiderden,
+            median(plants), median(of.tentacle), median(of.reeds), guarded, #of.reeds, rivals))
+    end
+end
+
 -- how much of each biome (task) is turf a goose nest may move onto
 local task_share = {}
 do
@@ -536,6 +869,22 @@ if opts.spread_nests then
     end
     print(string.format("NESTS %d, moved %d (with a pond: %d), unmoved with company within 40 tiles: %d, said to have no room: %d",
         #nests, moved_n, pond_moved, close, stays))
+end
+-- $SWAMP_DUMP: a file to write the swamp's things to as they stand now ("prefab x y" in tiles), with the
+-- way through and the roads' points, for pictures
+if os.getenv("SWAMP_DUMP") then
+    local out = assert(io.open(os.getenv("SWAMP_DUMP"), "w"))
+    for _, b in ipairs(swamp_before) do
+        local x, y = tile_of(b.e)
+        out:write(string.format("%s %d %d\n", b.prefab, x, y))
+    end
+    for _, l in ipairs(lines) do
+        for x, y in (l:match("the way through: (.*)") or ""):gmatch("(%d+),(%d+)") do out:write(string.format("way %s %s\n", x, y)) end
+    end
+    for k, r in ipairs(roads) do
+        for j = 1, #r[2] do out:write(string.format("road%d %.2f %.2f\n", k, r[2][j], r[3][j])) end
+    end
+    out:close()
 end
 print(failed == 0 and "OK" or ("FAILED " .. failed))
 os.exit(failed == 0 and 0 or 1)
