@@ -10,6 +10,8 @@
 # Test clusters (not in the repo, under $DST_TEST/data/DoNotStarveTogether): P1-P4 medium world,
 # default settings, all options on; R1 ocean_pieces=false, minor_waterlogged=4 (extras only);
 # R2 small world_size, all options on, minor_waterlogged=4; W1 as P1 with island_wormhole=100.
+# L1 the live server's cluster/Master/worldgenoverride.lua (touchstone = "mostly") with Uncompromising
+# Mode (Workshop 2039181790) and this mod's defaults, port 11007; expect several attempts per world.
 # Each world starts with no server log; the one from the run before is kept as server_log.txt.prev.
 # Exits nonzero if any world timed out (no "Sim paused" within 240 s), logged a LUA ERROR or left no save.
 T=${DST_TEST:-$HOME/.cache/dsttest}; C=$1; n=$2
