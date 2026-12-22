@@ -1,7 +1,7 @@
 -- arena_wormhole_offline.lua: run modmain.lua's scaredy wormhole outside the game and check it.
 --   lua5.1 test/arena_wormhole_offline.lua [game scripts folder, default ~/.cache/dsttest/scripts]
--- The game's own class.lua, components/teleporter.lua and components/wagpunk_floor_helper.lua (the
--- arena's shape) are loaded from the scripts folder; the world, the map calls (copied from
+-- The game's own class.lua, components/teleporter.lua, components/trader.lua and
+-- components/wagpunk_floor_helper.lua (the arena's shape) are loaded from the scripts folder; the world, the map calls (copied from
 -- components/map.lua), the entities and the scheduler are stand-ins. Run from the mod's folder.
 -- Exits nonzero when a check fails.
 
@@ -18,6 +18,7 @@ dofile(scripts .. "/class.lua")
 local function netvar(v) return { value = function(s) return s.v end, set = function(s, x) s.v = x end, v = v } end
 net_bool, net_float = function() return netvar(false) end, function() return netvar(0) end
 local Teleporter = dofile(scripts .. "/components/teleporter.lua")
+local Trader = dofile(scripts .. "/components/trader.lua")
 local FloorHelper = dofile(scripts .. "/components/wagpunk_floor_helper.lua")
 
 -- scheduler: DoTaskInTime(0) runs at the next frame()
@@ -38,6 +39,7 @@ local function entity(prefab, x, z, tags)
     function e:AddTag(t) self.tags[t] = true end
     function e:RemoveTag(t) self.tags[t] = nil end
     function e:IsValid() return self.valid end
+    function e:PushEvent() end
     e.Transform = { GetWorldPosition = function() return x, 0, z end }
     ents[#ents + 1] = e
     return e
@@ -50,7 +52,39 @@ local function wormhole(x, z)
     w.sg = { state = "idle", open = false }
     function w.sg:HasStateTag(t) return t == "open" and self.open end
     function w.sg:GoToState(s) self.state = s; self.open = (s == "open" or s == "opening") end
+    -- prefabs/wormhole.lua: the trader's settings, and CreateHiddenGlobalIcon
+    w.components.trader = Trader(w)
+    w.components.trader.enabled = true
+    w.components.trader.acceptnontradable = true
+    w.components.trader.deleteitemonaccept = false
+    w.hiddenglobalicon = entity("globalmapiconseeable", x, z, { "CLASSIFIED", "globalmapicon", "wormholetrackericon" })
     return w
+end
+local function find(x, z, r, must)  -- TheSim:FindEntities
+    local out = {}
+    for _, e in ipairs(ents) do
+        local ex, _, ez = e.Transform:GetWorldPosition()
+        local ok = (ex - x) ^ 2 + (ez - z) ^ 2 <= r * r
+        for _, t in ipairs(must or {}) do ok = ok and e:HasTag(t) end
+        if ok then out[#out + 1] = e end
+    end
+    return out
+end
+local function takes_item(w)
+    local item = { components = { inventoryitem = { RemoveFromOwner = function() end } } }
+    local taken = false
+    w.components.trader.onaccept = function() taken = true end
+    w.components.trader:AcceptGift({}, item)
+    return taken
+end
+-- actions.lua, ACTIONS_MAP_REMAP[ACTIONS.ACTIVATE.code]: the jump is offered near an icon with these
+-- tags (MAP_SELECT_WORMHOLE_MUST), within TUNING.SKILLS.WINONA.WORMHOLE_DETECTION_RADIUS
+local function on_map(w)
+    local x, _, z = w.Transform:GetWorldPosition()
+    for _, icon in ipairs(find(x, z, 20, { "CLASSIFIED", "globalmapicon", "wormholetrackericon" })) do
+        if icon == w.hiddenglobalicon then return true end
+    end
+    return false
 end
 local function link(a, b) a.components.teleporter:Target(b); b.components.teleporter:Target(a) end
 local function shut(w) return not w:HasTag("teleporter") and not w:HasTag("wormhole") and not w.components.teleporter:IsActive() end
@@ -83,23 +117,21 @@ end
 -- doesn't hand mods (next, setmetatable...) fails here as it does in the game
 local opts = { arena_wormhole = true }
 local postinits = {}
+local logs = {}
+local function errors_logged()
+    local n = 0
+    for _, l in ipairs(logs) do if l:find("[WorldLayout]", 1, true) == 1 and l:find("error", 1, true) then n = n + 1 end end
+    return n
+end
 local function load_modmain()
     postinits = {}
     local chunk = assert(loadfile("modmain.lua"))
     setfenv(chunk, {
-        pairs = pairs, ipairs = ipairs, print = print, math = math, table = table, type = type,
+        pairs = pairs, ipairs = ipairs, math = math, table = table, type = type,
         string = string, tostring = tostring, require = require, Class = Class,
+        print = function(l) logs[#logs + 1] = l; print(l) end,
         GLOBAL = { require = function(name) assert(name == "components/teleporter", name); return Teleporter end,
-            TheSim = { FindEntities = function(_, x, _, z, r, must)
-            local out = {}
-            for _, e in ipairs(ents) do
-                local ex, _, ez = e.Transform:GetWorldPosition()
-                local ok = (ex - x) ^ 2 + (ez - z) ^ 2 <= r * r
-                for _, t in ipairs(must or {}) do ok = ok and e:HasTag(t) end
-                if ok then out[#out + 1] = e end
-            end
-            return out
-        end } },
+            TheSim = { FindEntities = function(_, x, _, z, r, must) return find(x, z, r, must) end }, pcall = pcall },
         GetModConfigData = function(k) return opts[k] end,
         AddPrefabPostInit = function(p, fn) postinits[p] = fn end,
     })
@@ -119,6 +151,7 @@ local idle = wormhole(-6, -10)       -- inside, but someone else had disabled it
 local idle_end = wormhole(-500, 0)
 link(inside, mainland); link(by_wall, far_end); link(outside, other); link(idle, idle_end)
 idle.components.teleporter:SetEnabled(false)
+by_wall.components.trader:Disable()  -- someone else had stopped this one taking items
 local pillar = entity("tentacle_pillar", 0, 0, { "teleporter" })  -- a teleporter, not a wormhole
 inside.sg:GoToState("open"); inside.components.playerprox.isclose = true
 
@@ -146,6 +179,17 @@ check(other.components.teleporter:UseTemporaryExit({}, inside) == false and othe
     "a map jump already on its way to a shut wormhole is refused")
 check(pillar:HasTag("teleporter"), "other teleporters are left alone")
 check(inside.components.teleporter:Activate({}) == false, "a jump started before the shut fails (Activate returns false)")
+check(not takes_item(inside) and not takes_item(mainland) and not takes_item(idle) and not inside:HasTag("trader") and not inside:HasTag("alltrader"),
+    "a shut wormhole takes no items")
+check(takes_item(outside), "a wormhole outside the fight still takes items")
+check(not on_map(inside) and not on_map(mainland) and not on_map(idle), "a shut wormhole can't be picked on Winona's map")
+check(on_map(outside) and on_map(other), "a wormhole outside the fight can be picked on the map")
+-- picked before the barrier went up, reached after: no exit there, so the game uses the entrance itself
+local jumps = 0
+other.components.teleporter.Activate = function() jumps = jumps + 1; return true end
+check(other.components.teleporter:UseTemporaryExit({}, other) == false and jumps == 0,
+    "a map jump that falls back to its own entrance during the fight is refused")
+check(other.components.teleporter:UseTemporaryExit({}, outside) == true and jumps == 1, "a map jump between other wormholes goes through")
 
 -- the fight ends
 inside.sg:GoToState("idle")
@@ -154,6 +198,11 @@ check(untouched(inside) and untouched(mainland) and untouched(by_wall) and untou
     "all open again")
 check(inside.sg.state == "opening" and mainland.sg.state == "idle", "the one with a player beside it opens, the other stays idle")
 check(not idle.components.teleporter.enabled and idle:HasTag("wormhole"), "the disabled wormhole stays disabled and has its tag back")
+check(takes_item(inside) and takes_item(mainland) and takes_item(idle) and inside:HasTag("trader") and inside:HasTag("alltrader"),
+    "they take items again")
+check(not by_wall.components.trader.enabled and not takes_item(by_wall), "a trader someone else disabled stays disabled")
+check(on_map(inside) and on_map(mainland) and on_map(idle), "they can be picked on the map again")
+check(other.components.teleporter:UseTemporaryExit({}, other) == true, "with no fight, the game handles a jump back to its own entrance")
 
 -- a save loaded mid-fight: the barrier's flag comes a frame before the arena's place
 helper.arena_active:set(false)
@@ -172,6 +221,44 @@ helper.arena_active:set(false)
 barrier(true)
 for _ = 1, 40 do frame() end
 check(#queue == 0 and untouched(inside), "no arena place: gives up after a while, nothing shut")
+barrier(false)
+
+-- a game function that breaks (renamed by an update): logged once, the event goes on
+arena(0, 0)
+local function broken(name, fn, ...)  -- run fn with that map call failing
+    local real = world.Map[name]
+    world.Map[name] = function() error("no " .. name) end
+    local ok = pcall(fn, ...)
+    world.Map[name] = real
+    return ok
+end
+logs = {}
+local ok1 = broken("IsPointInWagPunkArena", barrier, true)
+local ok2 = broken("IsPointInWagPunkArena", barrier, true)
+check(ok1 and ok2 and untouched(inside), "a failing arena call doesn't reach the game, nothing shut")
+check(errors_logged() == 1, "it is logged, once")
+barrier(false)
+helper.arena_active:set(false)
+barrier(true)
+logs = {}
+check(broken("GetWagPunkArenaCenterXZ", frame) and errors_logged() == 1, "the same when it fails while waiting for the arena's place")
+barrier(false)
+arena(0, 0)
+barrier(true)
+logs = {}
+local add_tag = mainland.AddTag
+mainland.AddTag = function() error("no AddTag") end
+check(pcall(barrier, false) and errors_logged() == 1 and untouched(inside) and untouched(far_end),
+    "a wormhole that fails to open is logged, the others open")
+mainland.AddTag = add_tag
+
+-- the mod's own check on a map jump fails: the game's function still runs
+barrier(true)
+logs, jumps = {}, 0
+other.prefab = nil
+setmetatable(other, { __index = function(_, k) if k == "prefab" then error("no prefab") end end })
+local ran, went = pcall(other.components.teleporter.UseTemporaryExit, other.components.teleporter, {}, other)
+check(ran and went == true and jumps == 1 and errors_logged() == 1, "a map jump goes through when the mod's own check fails")
 barrier(false)
 
 print(failed == 0 and "all checks pass" or (failed .. " checks failed"))
