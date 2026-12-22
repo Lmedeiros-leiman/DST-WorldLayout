@@ -110,7 +110,7 @@ configuration_options = {
     {
         name = "debug_map",
         label = "Debug: tile map in the log",
-        hover = "Print the generated tile map to the server log. For testing only.",
+        hover = "Print the generated tile map, and the tiles the island wormhole keeps off, to the server log. For testing only.",
         options = {
             { description = "No", data = false },
             { description = "Yes", data = true },

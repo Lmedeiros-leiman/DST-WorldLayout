@@ -33,6 +33,7 @@ local G = GLOBAL
 local WORMHOLES = GetModConfigData("wormhole_areas")
 local ISLAND = GetModConfigData("island_wormhole") or 0   -- 0 never, 1 one world in 100, 100 always
 local NESTS = GetModConfigData("spread_nests")
+local DEBUG = GetModConfigData("debug_map")
 if not (WORMHOLES or NESTS) then
     return
 end
@@ -74,6 +75,7 @@ local OTHER_MIN = 22       -- an end moved to another biome: at least this far f
 local OTHER_REACH = 110    -- and at most this many walking tiles from it
 local OTHER_POOL = 60      -- it is picked among this many spots nearest to where it stood
 local ISLAND_CHANCE = 0.01
+local LATER_CLEAR = 6      -- world units from the island wormhole to the edge of anything the game builds on an island later
 local NEST_GAP = { 40, 30, 20 }  -- tiles: a nest with another nest or a MacTusk camp nearer than the first moves; where it
                                  -- goes it keeps the first from them all, or the next when there is no such place
 local NEST_POND = 6        -- world units: a nest with a pond this near is a set piece (the layout puts it 5 away)
@@ -531,6 +533,101 @@ local function safety(m)
 end
 
 ---------------------------------------------------------------------------
+-- What the game builds on the islands later
+---------------------------------------------------------------------------
+
+-- Late in a world the game builds on two islands, on spots fixed in its scripts: the Scion's
+-- arena on Pearl's island (components/wagpunk_arena_manager.lua, its wall in componentutil.lua)
+-- and Pearl's new home on Moon Quay (components/hermitcrab_relocation_manager.lua). It clears
+-- trees and rocks from a spot first, but a wormhole can't be destroyed, so the Scion or Pearl's
+-- house would be put on top of it. The island wormhole keeps off all of it.
+-- Each line: the thing's radius, then its point or the points of its line.
+
+-- Units from the centre of the tile Pearl's bee box stands on, before the game turns them.
+local ARENA = {
+    { 3.5, -14, -22 },                      -- the Scion
+    { 0.4, -14, -28 }, { 0.4, -26, -44 },   -- the lever, Wagstaff's workstation
+    { 1, -32, -40 }, { 1, -30, -46 }, { 1, -20, -47 }, { 1, -21, -40 },   -- junk piles
+    { 1, -26, -26 }, { 1, -24, -14 }, { 1, -18, -30 }, { 1, -10, -12 }, { 1, -8, -28 }, { 1, -2, -20 },   -- where the drones stand
+    { 0.5, -33.5, -36.5, -28.5, -36.5, -27.5, -37.5, -20.5, -37.5, -19.5, -38.5, -18.5, -39.5, -18.5, -43.5 },   -- junk fence
+    { 0.5, -42, -42, -42, -2, -38, -2, -38, 2, -34, 2, -34, 6, 6, 6, 6, 2, 10, 2, 10, -2, 14, -2, 14, -42,
+      10, -42, 10, -46, 6, -46, 6, -50, -34, -50, -34, -46, -38, -46, -38, -42, closed = true },   -- the wall
+}
+-- Units from the centre of the tile Moon Quay's portal stands on.
+local PEARL_HOME = {
+    { 3, 20, -16 },                         -- her house
+    { 1.5, 1.7, -13.7 }, { 1, 0, -12 },     -- her bee box, where her lure plants grow
+    { 1.5, 24.4, -8.7 }, { 1.5, 27.6, -11.9 }, { 1.5, 28.4, -15.7 }, { 1.5, 29.3, -8.3 }, { 1.5, 31.9, -13.4 }, { 1.5, 33.1, -9.2 },   -- drying racks
+}
+-- The game turns its spots the way the set piece was turned when the world was made, which it
+-- reads from the angle between two of the set piece's things: x' = a*x + b*z, z' = c*x + d*z.
+-- Pearl's island, the angle from -180 degrees up in steps of 45; Moon Quay is four steps on.
+local TURNS = { { 0, -1, -1, 0 }, { -1, 0, 0, -1 }, { 1, 0, 0, -1 }, { 0, 1, -1, 0 },
+                { 0, 1, 1, 0 }, { 1, 0, 0, 1 }, { -1, 0, 0, 1 }, { 0, -1, 1, 0 } }
+local MONKEY_TURN = 4
+
+-- Marks, in m.later, the tiles whose centre is within LATER_CLEAR of those things. Returns a note
+-- for the log; m.later_tiles lists the land tiles marked, for the debug log.
+local function later(m, entities)
+    local w, h = m.w, m.h
+    local mask, listed = {}, {}
+    local function first(prefab)
+        local l = entities[prefab]
+        local e = type(l) == "table" and l[1] or nil
+        return type(e) == "table" and e.x and e.z and e or nil
+    end
+    -- from: the thing the angle is read from; to: the one it is read to, whose tile the spots are counted from
+    local function mark(things, from, to, shift)
+        if from == nil or to == nil then return nil end
+        local a = math.atan2(to.z - from.z, to.x - from.x) * 180 / math.pi
+        local step
+        if a > 0 then
+            step = a < 45 and 5 or a < 90 and 6 or a < 135 and 7 or 8
+        else
+            step = a > -45 and 4 or a > -90 and 3 or a > -135 and 2 or 1
+        end
+        local t = TURNS[(step - 1 + shift) % 8 + 1]
+        local ox = (math.floor(to.x / 4 + w / 2 + 0.5) - w / 2) * 4
+        local oz = (math.floor(to.z / 4 + h / 2 + 0.5) - h / 2) * 4
+        local n = 0
+        for _, th in ipairs(things) do
+            local reach = th[1] + LATER_CLEAR
+            local pts = {}
+            for k = 2, #th, 2 do
+                pts[#pts + 1] = { ox + t[1] * th[k] + t[2] * th[k + 1], oz + t[3] * th[k] + t[4] * th[k + 1] }
+            end
+            if th.closed then pts[#pts + 1] = pts[1] end
+            for k = 1, math.max(1, #pts - 1) do
+                local p, q = pts[k], pts[k + 1] or pts[k]
+                local vx, vz = q[1] - p[1], q[2] - p[2]
+                local len2 = vx * vx + vz * vz
+                local x0 = math.floor((math.min(p[1], q[1]) - reach) / 4 + w / 2 + 0.5)
+                local x1 = math.floor((math.max(p[1], q[1]) + reach) / 4 + w / 2 + 0.5)
+                local y0 = math.floor((math.min(p[2], q[2]) - reach) / 4 + h / 2 + 0.5)
+                local y1 = math.floor((math.max(p[2], q[2]) + reach) / 4 + h / 2 + 0.5)
+                for ty = math.max(0, y0), math.min(h - 1, y1) do
+                    for tx = math.max(0, x0), math.min(w - 1, x1) do
+                        local cx, cz = (tx - w / 2) * 4, (ty - h / 2) * 4
+                        local s = len2 > 0 and math.max(0, math.min(1, ((cx - p[1]) * vx + (cz - p[2]) * vz) / len2)) or 0
+                        local dx, dz = p[1] + vx * s - cx, p[2] + vz * s - cz
+                        if dx * dx + dz * dz < reach * reach and not mask[ty * w + tx] then
+                            mask[ty * w + tx] = true
+                            if m.land[ty * w + tx] then n = n + 1; listed[#listed + 1] = tx .. "," .. ty end
+                        end
+                    end
+                end
+            end
+        end
+        return n
+    end
+    local arena = mark(ARENA, first("hermitcrab_marker"), first("beebox_hermit"), 0)
+    local home = mark(PEARL_HOME, first("monkeyqueen"), first("monkeyisland_portal"), MONKEY_TURN)
+    m.later, m.later_tiles = mask, listed
+    return string.format("kept free for what the game builds later: %s tiles for the Scion's arena, %s for Pearl's home on Moon Quay",
+        tostring(arena or "no"), tostring(home or "no"))
+end
+
+---------------------------------------------------------------------------
 -- Wormhole areas
 ---------------------------------------------------------------------------
 
@@ -751,14 +848,15 @@ end
 ---------------------------------------------------------------------------
 
 -- Spots on an island. Islands are small and full, and nothing on them is cleared: a spot is a
--- tile of the island's own ground with nothing on it and island on its four sides. The spots
--- with the fewest things on the tiles around them are returned.
+-- tile of the island's own ground with nothing on it, island on its four sides, and clear of
+-- what the game builds there later. The spots with the fewest things on the tiles around them
+-- are returned.
 local function island_spots(m, test)
     local w = m.w
     local out, least = {}, nil
     for i = 0, m.N - 1 do
         if test(i) and not m.any[i] and not m.taken[i] and not m.road[i] and not m.meteor[i] and not m.close[i]
-            and test(i - 1) and test(i + 1) and test(i - w) and test(i + w) then
+            and not m.later[i] and test(i - 1) and test(i + 1) and test(i - w) and test(i + w) then
             local n = 0
             for dy = -1, 1 do
                 for dx = -1, 1 do
@@ -845,6 +943,9 @@ local function island_wormhole(m, rng, roll, pairs_)
         list[k], list[j] = list[j], list[k]
     end
     if not (ISLAND >= 100 or (ISLAND > 0 and roll < ISLAND_CHANCE)) then return nil end
+    if m.later == nil then return nil end   -- not known where the game builds later: none
+    log("island wormhole: %s", m.later_note)
+    if DEBUG then log("island wormhole: tiles kept free: %s", table.concat(m.later_tiles, " ")) end
     for _, isl in ipairs(list) do
         local spots = isl.spots()
         if #spots > 0 then
@@ -1112,6 +1213,12 @@ local function land_pass(root, entities, width, height)
     read_roads(m)
     read_biomes(m, root)
     safety(m)
+    local ok_later, note = G.pcall(later, m, entities)
+    if ok_later then
+        m.later_note = note
+    else
+        log("error reading what the game builds on the islands later, no island wormhole: %s", tostring(note))
+    end
     local seed = G.tonumber(G.rawget(G, "SEED")) or 1
     local rng = make_rng(seed + 7919)
 

@@ -5,10 +5,12 @@
 -- "NEST" line per goose nest, in tile coordinates. Exits nonzero when a check fails.
 -- Options: wormhole_areas, island_wormhole, spread_nests (as in modinfo.lua), seed.
 -- Roads come from the save (map.roads), served through a stand-in for WorldSim:GetRoad.
+-- The game's scripts folder ($DST_SCRIPTS, default ~/.cache/dsttest/scripts) gives the spots the
+-- game builds on later; without it that one check is skipped and says so.
 -- Run from the mod's folder. A save is code: it is run with no globals.
 
 local path = assert(arg[1], "usage: lua5.1 test/land_offline.lua <save file> [key=value ...]")
-local opts = { wormhole_areas = true, island_wormhole = 1, spread_nests = true }
+local opts = { wormhole_areas = true, island_wormhole = 1, spread_nests = true, debug_map = true }
 local seed
 for k = 2, #arg do
     local key, v = arg[k]:match("^([%w_]+)=(.*)$")
@@ -309,6 +311,137 @@ if opts.wormhole_areas and not kept and #markers >= 2 then
     end
     if opts.island_wormhole >= 100 then check(island ~= nil, "island wormhole forced on but not placed") end
     if opts.island_wormhole == 0 then check(island == nil, "island wormhole off but placed") end
+end
+-- No wormhole on what the game builds on the islands later: the Scion's arena on Pearl's island
+-- and Pearl's new home on Moon Quay. The spots are the game's own: its two scripts are run
+-- against stand-ins and turn their tables themselves, so land.lua's copy of them is not trusted.
+do
+    local scripts = os.getenv("DST_SCRIPTS") or (os.getenv("HOME") .. "/.cache/dsttest/scripts")
+    local function copy(t)
+        if type(t) ~= "table" then return t end
+        local c = {}
+        for k, v in pairs(t) do c[k] = copy(v) end
+        return c
+    end
+    local any = {}   -- stands for everything of the game the scripts only store or call
+    setmetatable(any, { __index = function() return any end, __call = function() return any end, __newindex = function() end })
+    -- runs a component's script and its constructor; nil when the scripts folder is not there
+    local function component(name, more)
+        local fn = loadfile(scripts .. "/components/" .. name .. ".lua")
+        if fn == nil then return nil end
+        local env = { TILE_SCALE = 4, RADIANS = 180 / math.pi, FRAMES = 1 / 30, deepcopy = copy, Class = function(ctor) return ctor end,
+            TheWorld = setmetatable({ ismastersim = true }, { __index = function() return any end }),
+            ipairs = ipairs, pairs = pairs, next = next, math = math, table = table, assert = assert, print = function() end }
+        for k, v in pairs(more or {}) do env[k] = v end
+        setfenv(fn, setmetatable(env, { __index = function() return any end }))
+        local self = {}
+        fn()(self, any)
+        return self
+    end
+    local function angle(a, b)   -- as the game reads it: from a to b, degrees
+        a, b = (ents[a] or {})[1], (ents[b] or {})[1]
+        if a == nil or b == nil then return nil end
+        local tx, ty = tile_of(b)
+        return math.atan2(b.z - a.z, b.x - a.x) * 180 / math.pi, tx, ty
+    end
+    local function seg_dist(x, z, p, q)
+        local vx, vz = q[1] - p[1], q[2] - p[2]
+        local len2 = vx * vx + vz * vz
+        local t = len2 > 0 and math.max(0, math.min(1, ((x - p[1]) * vx + (z - p[2]) * vz) / len2)) or 0
+        return math.sqrt((p[1] + vx * t - x) ^ 2 + (p[2] + vz * t - z) ^ 2)
+    end
+    local things = {}   -- { name, radius, point, point or nil }
+    local turned = {}
+
+    local a, tx, ty = angle("hermitcrab_marker", "beebox_hermit")
+    local wall_src = io.open(scripts .. "/componentutil.lua")
+    if a ~= nil and wall_src ~= nil then
+        local wall = assert(loadstring("return " .. wall_src:read("*a"):match("WAGPUNK_ARENA_COLLISION_DATA = (%b{})")))()
+        wall_src:close()
+        local arena = component("wagpunk_arena_manager", { WAGPUNK_ARENA_COLLISION_DATA = wall })
+        arena.storedangle_pearl = a
+        arena:ApplyAllRotationTransformations()
+        local ox, oz = (tx - w / 2) * 4, (ty - h / 2) * 4
+        local big = { wagboss_robot = 3.5 }
+        for prefab, list in pairs(arena.ARENA_ENTITIES) do
+            if prefab ~= "wagpunk_floor_placerindicator" then   -- the floor the players lay, not a thing
+                for _, v in ipairs(list) do things[#things + 1] = { prefab, big[prefab] or 0, { ox + v[1], oz + v[2] } } end
+            end
+        end
+        local ws = arena.WALLSPOTS
+        for k = 1, #ws do
+            local v, n = ws[k], ws[k % #ws + 1]
+            things[#things + 1] = { "the arena's wall", 0, { ox + v[1], oz + v[2] }, { ox + n[1], oz + n[2] } }
+        end
+        turned[#turned + 1] = string.format("arena %.0f", a)
+    end
+    a, tx, ty = angle("monkeyqueen", "monkeyisland_portal")
+    if a ~= nil then
+        local home = component("hermitcrab_relocation_manager")
+        if home ~= nil then
+            home.storedangle_monkey = a
+            home:ApplyAllRotationTransformations()
+            local ox, oz = (tx - w / 2) * 4, (ty - h / 2) * 4
+            local big = { hermithouse = 3, meatrack_hermit = 1.5, beebox_hermit = 1.5, hermitcrab_lure_marker = 1 }
+            for prefab, list in pairs(home.PEARLSETPIECE_MONKEYISLAND) do
+                -- left out: the island's centre mark and her fishing marks out in the water, which clear nothing
+                if prefab ~= "hermitcrab_marker" and prefab ~= "hermitcrab_marker_fishing" then
+                    for _, v in ipairs(list) do things[#things + 1] = { "Pearl's " .. prefab, big[prefab] or 0, { ox + v[1], oz + v[2] } } end
+                end
+            end
+            turned[#turned + 1] = string.format("home %.0f", a)
+        end
+    end
+    if #things == 0 then
+        print("LATER not checked: no game scripts in " .. scripts)
+    else
+        local least, what = math.huge, "?"
+        for _, p in ipairs(root.pairs or {}) do
+            for k = 1, 2 do
+                for _, th in ipairs(things) do
+                    local d = seg_dist(p[k].x, p[k].z, th[3], th[4] or th[3]) - th[2]
+                    if d < least then least, what = d, th[1] end
+                    check(d >= 6 - 1e-6, "wormhole at %d,%d (units) is %.1f units from %s, which the game builds later", p[k].x, p[k].z, d, th[1])
+                end
+            end
+        end
+        -- and the tiles land.lua kept free (it lists them when it places an island wormhole) are the
+        -- ones around the game's spots: every land tile nearer than 6 units to one is listed, and no
+        -- listed tile is farther than 7 (land.lua also counts the small things' own size, up to 1)
+        local listed, n_listed = nil, 0
+        for _, l in ipairs(lines) do
+            local body = l:match("island wormhole: tiles kept free: (.*)")
+            if body then
+                listed = {}
+                for x, y in body:gmatch("(%d+),(%d+)") do listed[y * w + x] = true; n_listed = n_listed + 1 end
+            end
+        end
+        if listed ~= nil then
+            local near, missed, wide = {}, 0, 0
+            for _, th in ipairs(things) do
+                local a, b = th[3], th[4] or th[3]
+                local x0, y0 = tile_of({ x = math.min(a[1], b[1]) - 12, z = math.min(a[2], b[2]) - 12 })
+                local x1, y1 = tile_of({ x = math.max(a[1], b[1]) + 12, z = math.max(a[2], b[2]) + 12 })
+                for y = math.max(0, y0), math.min(h - 1, y1) do
+                    for x = math.max(0, x0), math.min(w - 1, x1) do
+                        local d = seg_dist((x - w / 2) * 4, (y - h / 2) * 4, a, b) - th[2]
+                        local i = y * w + x
+                        if near[i] == nil or d < near[i] then near[i] = d end
+                    end
+                end
+            end
+            for i, d in pairs(near) do
+                if d < 6 - 1e-6 and is_land(tiles[i]) and not listed[i] then missed = missed + 1 end
+            end
+            for i in pairs(listed) do
+                if near[i] == nil or near[i] > 7 + 1e-6 then wide = wide + 1 end
+            end
+            check(missed == 0, "%d land tiles within 6 units of what the game builds later are not kept free", missed)
+            check(wide == 0, "%d tiles kept free are more than 7 units from anything the game builds later", wide)
+            print(string.format("LATER %d tiles kept free, all and only those around the game's spots: %s", n_listed, (missed == 0 and wide == 0) and "yes" or "NO"))
+        end
+        print(string.format("LATER %d spots of the game's (%s), nearest wormhole %.1f units from %s", #things, table.concat(turned, ", "), least, what))
+    end
 end
 for _, p in ipairs(root.pairs or {}) do
     local ax, ay = tile_of(p[1])
