@@ -37,6 +37,7 @@ local STEP = 13            -- tiles between two points of a new road, at most (t
 local THING_GAP = 2.5      -- world units from the line of a new road to the middle of a thing that stays
 local PORTAL_NEAR = 6      -- tiles from a road to the spawn portal
 local STAY_NEAR = { "pigking", "dragonfly_spawner" }   -- the game leads a road to these: one within PORTAL_NEAR stays so
+local MOVES = 12           -- tiles tried for a point of a road that stands on something
 local TOUCH = 2            -- tiles
 local HAIRPIN = 0.6        -- cosine: two stretches that meet at less than about 53 degrees double back
 local AREA_NEAR = 8        -- tiles from a road to the nearest wormhole of an area
@@ -795,7 +796,7 @@ end
 -- leads the roads around what stands on them. Returns stretches led around, stretches left.
 local function mend(m, g)
     local done, w = 0, m.w
-    -- points that stand on something: moved to the nearest open tile, when every stretch there stays open
+    -- points that stand on something: moved to the nearest open tile from which every stretch is open
     for v = 1, #g.V do
         local p = g.V[v]
         local i = floor(p.y + 0.5) * w + floor(p.x + 0.5)
@@ -812,27 +813,40 @@ local function mend(m, g)
                 return a[2] < b[2]
             end)
             local near, moved = tiles_but(m, g, p.e), false
-            for pass = 1, 2 do   -- 2: with the stretches still over something, which are led around below
-                for _, s in ipairs(spots) do
-                    local x, y = i % w + s[1], floor(i / w) + s[2]
-                    local ok = true
-                    for _, e in ipairs(p.e) do
-                        local o = g.V[other(e, v)]
-                        if pass == 1 then
-                            ok = ok and open_line(m, x, y, o.x, o.y, nil, near)
-                        else
-                            ok = ok and along(x, y, o.x, o.y, FINE, function(tx, ty) return m.pass[ty * w + tx] end)
-                        end
-                    end
-                    if ok then
-                        p.x, p.y = x, y
-                        for _, e in ipairs(p.e) do e.new = true end
-                        done, moved = done + 1, true
-                        break
-                    end
+            for _, s in ipairs(spots) do
+                local x, y = i % w + s[1], floor(i / w) + s[2]
+                local ok = true
+                for _, e in ipairs(p.e) do
+                    local o = g.V[other(e, v)]
+                    ok = ok and open_line(m, x, y, o.x, o.y, nil, near)
                 end
-                if moved then break end
+                if ok then
+                    p.x, p.y, moved = x, y, true
+                    for _, e in ipairs(p.e) do e.new = true end
+                    break
+                end
             end
+            -- else to a near one from which every stretch can be led around what is in its way
+            local ox, oy = p.x, p.y
+            for k = 1, moved and 0 or min(MOVES, #spots) do
+                p.x, p.y = i % w + spots[k][1], floor(i / w) + spots[k][2]
+                local ways = {}
+                for _, e in ipairs(p.e) do
+                    local pts = detour(m, g, e.a, e.b, tiles_but(m, g, { e }), dist(g, e.a, e.b) * 1.8 + 6)
+                    if pts == nil then ways = nil; break end
+                    ways[#ways + 1] = { e, pts }
+                end
+                if ways ~= nil then
+                    for _, way in ipairs(ways) do
+                        drop(g, way[1])
+                        lay(g, way[1].a, way[1].b, way[2], way[1].weight)
+                    end
+                    moved = true
+                    break
+                end
+                p.x, p.y = ox, oy
+            end
+            if moved then done = done + 1 end
         end
     end
     live(g)
