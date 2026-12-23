@@ -43,19 +43,19 @@ A Don't Starve Together server mod, named "Good World Gen tweaks" in game. Playe
 - The swamp is all the marsh turf joined to the swamp biome's marsh. A swamp under 600 tiles, or too narrow for three zones, is left as the game made it, and so is any swamp when the plan fails or the world's roads can't be read.
 - It runs before the wormholes and goose nests are planned, so those keep their distances from where the tentacles, merms and spiders end up.
 
-**Roads** (option). Each world gets one of three kinds of roads, picked by its seed with equal chances: joined roads, rings, or the game's own roads untouched. The option can also fix one kind for every world.
+**Roads** (option). Each world gets one of three kinds of roads, picked by its seed: joined roads in half of the worlds, rings in 3 of 10, and the game's own roads untouched in 2 of 10. The option can also fix one kind for every world.
 
 *Joined.* The game draws about 15 separate roads in about 8 pieces, and most of their ends stop in open ground. The mod keeps the roads that work and joins the rest:
 
-- The pieces are joined across biome borders into as few networks as the land allows, 2 on most worlds. Two pieces stay apart when the only land between them is ground the game keeps roads out of, or has no room for a road.
+- The pieces are joined across biome borders into one network where the land allows. Two pieces with only road-free ground between them (a killer bee field, a goose breeding ground, the Moon Stone's room) are joined by one road across it. No road ever enters the Oasis desert, so a part of the map that lies behind it keeps a network of its own: about half of the worlds end with one network and half with two.
 - A road passes within about 6 tiles of the spawn portal. One passes within 8 tiles of a wormhole of each wormhole area, when there is open ground to it, and stays at least 1.5 tiles off every wormhole.
 - Loops round a small patch of land (under 200 tiles) are cut and the worst zigzags straightened, so there is about a fifth less road than before.
-- No new road goes where the game puts none: the Oasis desert, the Moon Stone's room, the bee and goose blockers. None goes over water or docks.
+- But for those crossings, no new road goes where the game puts none. None goes over water or docks.
 - Trees, grass, rocks and other common things on a road are removed. A new road goes around anything else, such as a pond, a pig house or a set piece. A few of the game's own roads still run over such a thing where there is no way around.
 - The swamp, the wormholes and the goose nests are planned after the roads and keep their distances from them.
 - When the plan fails, the world keeps the game's roads and the log says why.
 
-*Rings.* None of the game's roads are kept. The world gets 3 to 5 closed loops of wide road that join nothing, each along the edge of one biome, about 4 tiles inside it, in whatever shape the biome has. The spawn portal's biome is tried first, then the Pig King's, then the biome farthest from the loops already drawn. A loop stays inside its biome, keeps off the same ground as a joined road, and stays at least 6 tiles from the other loops. A biome too small or too thin for a loop gets none, and so does one the game keeps roads out of. No road is led to the spawn portal or to the wormhole areas, so in most worlds the portal has no road beside it.
+*Rings.* None of the game's roads are kept. The world gets 3 to 5 closed loops of wide road that join nothing, each along the edge of one whole biome, about 4 tiles inside it, in whatever shape the biome has. The biome the spawn portal stands in is tried first, and its loop bends in to pass the portal; then the Pig King's biome and the Dragonfly's desert; then the biome farthest from the loops already drawn. A loop stays inside its biome, never crosses itself, keeps off the same ground as a joined road and stays at least 6 tiles from the other loops. A biome gets no loop when it is too small or too thin, when a loop could only go round a part of it, when the game keeps roads out of it, or when it is the swamp, whose zones need the ground along its edge. A small biome, like the clearing round the portal, counts as part of the neighbour around it. No road is led to the wormhole areas. When fewer than two biomes can hold a loop, the world keeps the game's roads.
 
 *The game's own.* Nothing about the roads is changed.
 
@@ -77,7 +77,7 @@ A piece that doesn't fit, or fails to place, is left to vanilla. A world whose o
 | `arena_wormhole` | on | While the Scion fight's barrier is up, shut any wormhole in or next to the arena, and the one it leads to (acts while the game runs, on old saves too) |
 | `spread_nests` | on | Move goose nests that have another nest or a MacTusk camp within 40 tiles, and up to two more, to the parts of the mainland with no landmark, camp or nest |
 | `swamp_zones` | on | Rearrange the swamp's own things into an edge of trees and bushes, a middle of merm and spider groups and a centre of tentacles and reeds |
-| `roads` | one of three | `mix`: joined, rings or the game's own roads, picked by the world's seed. Or one of `joined`, `rings`, off (the game's own) for every world |
+| `roads` | one of three | `mix`: joined (50 worlds in 100), rings (30) or the game's own roads (20), picked by the world's seed. Or one of `joined`, `rings`, off (the game's own) for every world |
 | `debug_map` | off | Print the tile map to the server log (for the tests) |
 
 ## Release

@@ -875,7 +875,7 @@ do
     local replaced = made.map.roads ~= save.map.roads
     check(same(save.map.roads, roads_before), "the game's own list of roads was changed in place")
     if type(opts.roads) == "string" and style == nil then   -- the option names the style, or lets the seed pick
-        for _, l in ipairs(lines) do style = style or l:match("options: .- roads=(%a+);") end
+        for _, l in ipairs(lines) do style = style or l:match("road kind for this world, by its seed: (%a+)") or l:match("options: .- roads=(%a+);") end
         if opts.roads == "mix" then check(style == "joined" or style == "rings" or style == "vanilla", "the mix gave style %s", tostring(style))
         else check(style == opts.roads, "option roads=%s, the pass used %s", opts.roads, tostring(style)) end
     end
@@ -917,10 +917,16 @@ do
         end
         local function tile(x, y) return math.floor(y + 0.5) * w + math.floor(x + 0.5) end
         local was, on = {}, {}
-        for _, r in ipairs(game_roads) do samples(r, function(x, y) was[tile(x, y)] = true end) end
+        -- rings keep none of the game's roads, so nothing is excused for having been one
+        if style ~= "rings" then
+            for _, r in ipairs(game_roads) do samples(r, function(x, y) was[tile(x, y)] = true end) end
+        end
         local shut = {}   -- ground of the rooms the game keeps roads out of
         for i, id in pairs(room_of) do if no_roads[id] then shut[i] = true end end
-        local off, inside = 0, 0
+        -- a joined road may cross such a room to join two pieces, when the pass says it did; never the Oasis desert
+        local crossings = 0
+        for _, l in ipairs(lines) do crossings = tonumber(l:match("roads: (%d+) of the new stretches cross ground")) or crossings end
+        local off, inside, crossed = 0, 0, 0
         for k, r in ipairs(roads) do
             check(type(r[1]) == "number" and #r[2] >= 3, "road %d has weight %s and %d points", k, tostring(r[1]), #r[2])
             local last
@@ -931,13 +937,17 @@ do
                     on[i] = true
                     if not main[i] then off = off + 1; check(off > 3, "road %d is off the mainland at %d,%d", k, i % w, math.floor(i / w)) end
                     if shut[i] and not was[i] then
-                        inside = inside + 1
-                        check(inside > 3, "road %d goes into %s at %d,%d, where the game puts none", k, room_of[i], i % w, math.floor(i / w))
+                        if crossings > 0 and tostring(room_of[i]):match("^([^:]*)") ~= "Lightning Bluff" then crossed = crossed + 1
+                        else
+                            inside = inside + 1
+                            check(inside > 3, "road %d goes into %s at %d,%d, where the game puts none", k, room_of[i], i % w, math.floor(i / w))
+                        end
                     end
                 end
             end)
         end
         check(off == 0 and inside == 0, "%d road tiles off the mainland, %d in rooms without roads", off, inside)
+        check((crossings > 0) == (crossed > 0), "the pass said %d crossings of rooms without roads, %d road tiles are in such rooms", crossings, crossed)
         check(roads[1] ~= nil and (roads[1][1] == 3 or game_roads[1][1] ~= 3), "the main road is not the first any more")
 
         -- pieces: roads that share a point
@@ -1141,16 +1151,40 @@ do
         end
         if style == "rings" then
             -- every road a closed one on its own, apart from the others, one of them by the portal
+            local task_size = {}
+            for i, id in pairs(room_of) do
+                local task = main[i] and tostring(id):match("^([^:]*)")
+                if task then task_size[task] = (task_size[task] or 0) + 1 end
+            end
             check(n_pieces == #roads, "style rings: %d roads in %d pieces", #roads, n_pieces)
+            check(#roads >= 2, "style rings: %d roads, under two the game's roads should stay", #roads)
+            -- no stretch of a loop meets another but its two neighbours
+            local function side(px, py, qx, qy, rx, ry) return (qx - px) * (ry - py) - (qy - py) * (rx - px) end
+            local function between(px, py, qx, qy, rx, ry) return math.min(px, qx) <= rx and rx <= math.max(px, qx) and math.min(py, qy) <= ry and ry <= math.max(py, qy) end
+            for k, r in ipairs(roads) do
+                local xs, ys, n, bad = r[2], r[3], #r[2] - 1, nil
+                for a = 1, n do
+                    for b = a + 2, n do
+                        if not (a == 1 and b == n) and not bad then
+                            local ax, ay, bx, by, cx, cy, dx, dy = xs[a], ys[a], xs[a + 1], ys[a + 1], xs[b], ys[b], xs[b + 1], ys[b + 1]
+                            local d1, d2, d3, d4 = side(cx, cy, dx, dy, ax, ay), side(cx, cy, dx, dy, bx, by), side(ax, ay, bx, by, cx, cy), side(ax, ay, bx, by, dx, dy)
+                            if (d1 * d2 < 0 and d3 * d4 < 0) or (d1 == 0 and between(cx, cy, dx, dy, ax, ay)) or (d2 == 0 and between(cx, cy, dx, dy, bx, by))
+                                or (d3 == 0 and between(ax, ay, bx, by, cx, cy)) or (d4 == 0 and between(ax, ay, bx, by, dx, dy)) then bad = { a, b } end
+                        end
+                    end
+                end
+                check(bad == nil, "style rings: road %d crosses itself, stretches %s", k, bad and (bad[1] .. " and " .. bad[2]) or "")
+            end
             local of, clash = {}, false
             for k, r in ipairs(roads) do
                 local n = #r[2]
                 check(r[2][1] == r[2][n] and r[3][1] == r[3][n], "style rings: road %d is not closed", k)
-                -- a loop keeps to one biome (the part of a room's name before the first colon)
+                -- a loop keeps to one biome (the part of a room's name before the first colon); one under 400
+                -- tiles, like the clearing round the portal, counts as part of a neighbour
                 local tasks, kinds = {}, 0
                 samples(r, function(x, y)
                     local task = room_of[tile(x, y)] and tostring(room_of[tile(x, y)]):match("^([^:]*)")
-                    if task and not tasks[task] then tasks[task] = true; kinds = kinds + 1 end
+                    if task and not tasks[task] and task_size[task] >= 400 then tasks[task] = true; kinds = kinds + 1 end
                 end)
                 check(kinds == 1, "style rings: road %d runs through %d biomes", k, kinds)
                 samples(r, function(x, y)
@@ -1165,7 +1199,9 @@ do
                 samples(r, function(x, y) of[tile(x, y)] = k end)
             end
             check(big >= #roads, "style rings: %d roads, %d loops round %d tiles or more", #roads, big, LOOP_AREA)
-            check(no_portal_ring == (portal_at > PORTAL_NEAR + 0.75), "style rings: the portal is %.1f tiles from a road, the pass said %s", portal_at, no_portal_ring and "none there" or "nothing")
+            -- (the pass measures from tile to tile, this from the portal itself: a tile's difference is none)
+            check(not (no_portal_ring and portal_at < PORTAL_NEAR - 1) and not (not no_portal_ring and portal_at > PORTAL_NEAR + 0.75),
+                "style rings: the portal is %.1f tiles from a road, the pass said %s", portal_at, no_portal_ring and "none there" or "nothing")
         elseif not joined then
             check(n_pieces == 1, "style %s in %d pieces", style, n_pieces)
             check(portal_at >= 0 and portal_at <= PORTAL_NEAR + 0.75, "style %s: the portal is %.1f tiles from a road", style, portal_at)
@@ -1178,8 +1214,8 @@ do
         local n_on, n_was = 0, 0
         for _ in pairs(on) do n_on = n_on + 1 end
         for _ in pairs(was) do n_was = n_was + 1 end
-        print(string.format("ROADS %d (the game: %d), pieces %d (%s), length %.0f (%.0f), %d%% of the game's road tiles kept, portal %.1f, areas %s, over things that stay %d, small loops %d",
-            #roads, #game_roads, n_pieces, tostring(before), len, len0, 100 * stay / n_was, portal_at, table.concat(area_at, " "), left, small))
+        print(string.format("ROADS %d (the game: %d), pieces %d (%s), length %.0f (%.0f), %d%% of the game's road tiles kept, portal %.1f, areas %s, over things that stay %d, small loops %d, in rooms without roads %d",
+            #roads, #game_roads, n_pieces, tostring(before), len, len0, 100 * stay / math.max(1, n_was), portal_at, table.concat(area_at, " "), left, small, crossed))
     end
 end
 

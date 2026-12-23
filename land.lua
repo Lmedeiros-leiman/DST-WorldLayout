@@ -63,9 +63,9 @@ end
 
 modimport("roads.lua")
 -- How the roads are rewritten, one of ROADS.STYLES (roads.lua): the option names one, or "mix", which
--- gives each world one of ROAD_MIX by its seed. A file that sets a world's theme can set ROAD_STYLE
--- before this one is loaded, and then that one counts.
-local ROAD_MIX = { "joined", "rings", "vanilla" }
+-- gives each world one of ROAD_MIX by its seed, with these chances in 100. A file that sets a world's
+-- theme can set ROAD_STYLE before this one is loaded, and then that one counts.
+local ROAD_MIX = { { "joined", 50 }, { "rings", 30 }, { "vanilla", 20 } }
 local STYLE = ROAD_STYLE or (type(ROAD) == "string" and ROAD ~= "mix" and ROAD) or "joined"
 
 local AREAS = 4
@@ -1724,6 +1724,12 @@ end
 
 local hooked = false     -- the save can be given other roads (the end of this file)
 local new_roads = nil   -- the roads for the save, from the land pass of the world being generated
+-- The same as the save holds them, made when they are planned: so a failure shows before the rest of the world
+-- is planned around them, and nothing can fail when the save is written. { roads, width, height }
+local new_saved = nil
+local function for_save(m, lines)
+    return { ROADS.to_save({ width = m.w, height = m.h }, lines), m.w, m.h }
+end
 
 -- The first road plan. Returns the network, or nil when the game's roads stay.
 local function join_roads(m, root, entities, lines, rng)
@@ -1732,11 +1738,12 @@ local function join_roads(m, root, entities, lines, rng)
         log("roads: the game made none in this world, none are added")
         return nil
     end
-    local ok, g, s, new = G.pcall(function()
+    local ok, g, s, new, saved = G.pcall(function()
         m.style = ROADS.STYLES[STYLE]
         if m.style == nil then return nil, "no road style " .. tostring(STYLE) end
         local g, s = ROADS.plan(m, entities, root, lines, CLUTTER, rng, LANDMARKS)
-        return g, s, g and ROADS.lines(g)
+        local new = g and ROADS.lines(g)
+        return g, s, new, new and for_save(m, new)
     end)
     if not ok then
         log("error in the road plan, the game's roads kept: %s", tostring(g))
@@ -1748,7 +1755,7 @@ local function join_roads(m, root, entities, lines, rng)
     if s.shape then
         log("roads: style %s: %s; %d pieces, %d tiles of road before, %d now", STYLE, s.shape, s.after, s.length_before, s.length)
         mark_roads(m, new)
-        new_roads = new
+        new_roads, new_saved = new, saved
         return g
     end
     log("roads: %d pieces joined into %d with %d new stretches (%d tiles of new road); %d small loops cut, %d zigzags straightened, %d stubs dropped, %d loose ends joined",
@@ -1756,17 +1763,19 @@ local function join_roads(m, root, entities, lines, rng)
     if s.after > 1 then log("roads: %d pieces stay apart: between them is no land but what the game keeps roads out of, or no room for a road", s.after) end
     log("roads: led around %d things that stay, %d stretches left over them; spawn portal: %s; %d tiles of road before, %d after",
         s.mended, s.left, s.portal or "-", s.length_before, s.length)
+    if (s.crossings or 0) > 0 then log("roads: %d of the new stretches cross ground the game keeps roads out of, to join pieces nothing else could", s.crossings) end
     mark_roads(m, new)
-    new_roads = new
+    new_roads, new_saved = new, saved
     return g
 end
 
 -- The second: a road to each wormhole area.
 local function lead_roads(m, g, ends)
-    local ok, s, new = G.pcall(function()
+    local ok, s, new, saved = G.pcall(function()
         local s, why = ROADS.plan_leads(m, g, m.areas, ends, m.swamp_ground)
         if s == nil then return nil, why end
-        return s, ROADS.lines(g)
+        local new = ROADS.lines(g)
+        return s, new, for_save(m, new)
     end)
     if not ok then
         log("error in the plan of the roads to the wormhole areas, none are added: %s", tostring(s))
@@ -1776,7 +1785,7 @@ local function lead_roads(m, g, ends)
         log("roads: %d wormhole areas had a road near, a road led to %d more (%d tiles)%s; %d pieces, %d tiles in the end", s.had, s.led, s.new,
             #s.missed > 0 and string.format(", none to area %s: no open ground to it%s", table.concat(s.missed, " and "), m.style.lead ~= true and " or too far" or "") or "", s.after, s.length)
         mark_roads(m, new)
-        new_roads = new
+        new_roads, new_saved = new, saved
     end
 end
 
@@ -1801,10 +1810,18 @@ local function clear_roads(m, entities)
 end
 
 local function land_pass(root, entities, width, height)
-    new_roads = nil
+    new_roads, new_saved = nil, nil
     if root.wormholeprefab ~= "wormhole" then return end   -- caves link tentacle pillars: nothing of theirs is touched
     local seed = G.tonumber(G.rawget(G, "SEED")) or 1
-    if ROAD == "mix" and ROAD_STYLE == nil then STYLE = ROAD_MIX[make_rng(seed + 49979687)(#ROAD_MIX)] end
+    if ROAD == "mix" and ROAD_STYLE == nil then
+        local roll = make_rng(seed + 49979687)() * 100
+        for _, kind in ipairs(ROAD_MIX) do
+            STYLE = kind[1]
+            roll = roll - kind[2]
+            if roll < 0 then break end
+        end
+        log("road kind for this world, by its seed: %s", STYLE)
+    end
     local markers = entities["wormhole_MARKER"]
     local do_wormholes = WORMHOLES and type(markers) == "table" and #markers >= 2
     local do_nests = NESTS and type(entities["moose_nesting_ground"]) == "table"
@@ -1969,19 +1986,24 @@ if ROAD and STYLE ~= "vanilla" then
         local vanilla_generate = forest_map.Generate
         local function finish(save, ...)
             if new_roads ~= nil and type(save) == "table" and type(save.map) == "table" then
-                local ok, roads = G.pcall(ROADS.to_save, save.map, new_roads)
-                if ok then
-                    save.map.roads = roads
-                    log("roads: %d roads saved in place of the game's", #roads)
-                else
-                    log("error writing the roads, the game's roads kept: %s", tostring(roads))
+                if new_saved ~= nil and save.map.width == new_saved[2] and save.map.height == new_saved[3] then
+                    save.map.roads = new_saved[1]
+                    log("roads: %d roads saved in place of the game's", #new_saved[1])
+                else   -- a map of another size than the land pass saw: made again for the size the save has
+                    local ok, roads = G.pcall(ROADS.to_save, save.map, new_roads)
+                    if ok then
+                        save.map.roads = roads
+                        log("roads: %d roads saved in place of the game's (made for the save's size)", #roads)
+                    else
+                        log("error writing the roads, the game's roads kept: %s", tostring(roads))
+                    end
                 end
             end
-            new_roads = nil
+            new_roads, new_saved = nil, nil
             return save, ...
         end
         forest_map.Generate = function(...)
-            new_roads = nil
+            new_roads, new_saved = nil, nil
             return finish(vanilla_generate(...))
         end
     else
