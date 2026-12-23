@@ -3,7 +3,7 @@
 -- The save's wormholes are turned back into markers (the state land.lua sees in the game), the
 -- pass runs, and the result is checked and printed: one "PAIR" line per wormhole pair and one
 -- "NEST" line per goose nest, in tile coordinates. Exits nonzero when a check fails.
--- Options: wormhole_areas, island_wormhole, spread_nests, swamp_zones (as in modinfo.lua), seed.
+-- Options: wormhole_areas, island_wormhole, spread_nests, swamp_zones, tusk_overpopulation (as in modinfo.lua), seed.
 -- plant=1 makes a 6x6 square of the swamp a set piece's ground (off the rooms' lists), to check
 -- that nothing in or beside it is moved. With swamp_zones on, a swamp the pass leaves as the
 -- game made it fails the run, unless swamp_left=1 says this world's swamp is one it can't do.
@@ -13,7 +13,7 @@
 -- Run from the mod's folder. A save is code: it is run with no globals.
 
 local path = assert(arg[1], "usage: lua5.1 test/land_offline.lua <save file> [key=value ...]")
-local opts = { wormhole_areas = true, island_wormhole = 1, spread_nests = true, swamp_zones = true, debug_map = true }
+local opts = { wormhole_areas = true, island_wormhole = 1, spread_nests = true, swamp_zones = true, tusk_overpopulation = 1, debug_map = true }
 local seed, plant, swamp_left
 for k = 2, #arg do
     local key, v = arg[k]:match("^([%w_]+)=(.*)$")
@@ -74,6 +74,10 @@ ents.wormhole = nil
 ents.wormhole_MARKER = #markers > 0 and markers or nil
 local original = {}   -- copies: the pass must not change a marker it keeps
 for k, e in ipairs(markers) do original[k] = { x = e.x, z = e.z } end
+
+-- MacTusk camps as the game placed them
+local camps_before = {}
+for _, e in ipairs(ents.walrus_camp or {}) do camps_before[#camps_before + 1] = e end
 
 -- goose nests as the game placed them. A nest with a pond beside it is a set piece.
 local nests_before = {}
@@ -500,6 +504,70 @@ for _, p in ipairs(root.pairs or {}) do
     local ax, ay = tile_of(p[1])
     local bx, by = tile_of(p[2])
     print(string.format("PAIR %d %d %d %d", ax, ay, bx, by))
+end
+
+-- MacTusk overpopulation: with the meme on, four more camps around each camp of the game's.
+do
+    local said, were, now, missing
+    for _, l in ipairs(lines) do
+        local a, b, c = l:match("MacTusk overpopulation: (%d+) camps became (%d+) %((%d+) found no place%)")
+        if a then said, were, now, missing = l, tonumber(a), tonumber(b), tonumber(c) end
+    end
+    local camps = ents.walrus_camp or {}
+    local old = {}
+    for _, e in ipairs(camps_before) do old[e] = true end
+    local kept = 0
+    for _, e in ipairs(camps) do if old[e] then kept = kept + 1 end end
+    check(kept == #camps_before, "%d of the game's %d MacTusk camps are still there", kept, #camps_before)
+    if opts.tusk_overpopulation == 0 then check(said == nil, "MacTusk overpopulation off but done") end
+    if said == nil then
+        check(#camps == #camps_before, "%d MacTusk camps before, %d after, and the pass said nothing", #camps_before, #camps)
+        local mainland = 0
+        for _, e in ipairs(camps_before) do if not on_island({ tile_of(e) }) then mainland = mainland + 1 end end
+        check(opts.tusk_overpopulation ~= 100 or mainland == 0, "MacTusk overpopulation forced but not done (%d camps on the mainland)", mainland)
+    else
+        check(#camps == now and now == were * 5 - missing, "the pass says %d camps became %d (%d without a place), the world has %d", were, now, missing, #camps)
+        check(now > were, "MacTusk overpopulation added no camp")
+        local portal = ents.multiplayer_portal and ents.multiplayer_portal[1]
+        local standing = {}
+        for _, list in pairs(ents) do
+            for _, e in ipairs(list) do
+                if type(e) == "table" and e.x and e.z then
+                    local x, y = tile_of(e)
+                    standing[y * w + x] = (standing[y * w + x] or 0) + 1
+                end
+            end
+        end
+        local far, near = 0, math.huge
+        for _, e in ipairs(camps) do
+            if not old[e] then
+                local x, y = tile_of(e)
+                check(is_land(tiles[y * w + x]) and not on_island({ x, y }), "new MacTusk camp at %d,%d is not on the mainland", x, y)
+                check(standing[y * w + x] == 1, "new MacTusk camp at %d,%d shares its tile with %d things", x, y, (standing[y * w + x] or 0) - 1)
+                check(road_dist(x, y) >= 1.5, "new MacTusk camp at %d,%d is %.1f tiles from a road", x, y, road_dist(x, y))
+                local home = math.huge
+                for _, o in ipairs(camps_before) do
+                    local ox, oy = tile_of(o)
+                    home = math.min(home, math.sqrt((ox - x) ^ 2 + (oy - y) ^ 2))
+                end
+                check(home >= 5 and home <= 14.01, "new MacTusk camp at %d,%d is %.1f tiles from the nearest camp of the game's", x, y, home)
+                far = math.max(far, home)
+                for _, o in ipairs(camps) do
+                    if o ~= e then
+                        local ox, oy = tile_of(o)
+                        local d = math.sqrt((ox - x) ^ 2 + (oy - y) ^ 2)
+                        near = math.min(near, d)
+                        check(d >= 5, "new MacTusk camp at %d,%d is %.1f tiles from another camp", x, y, d)
+                    end
+                end
+                if portal then
+                    local px, py = tile_of(portal)
+                    check((px - x) ^ 2 + (py - y) ^ 2 >= 20 * 20, "new MacTusk camp at %d,%d is %.1f tiles from the spawn portal", x, y, math.sqrt((px - x) ^ 2 + (py - y) ^ 2))
+                end
+            end
+        end
+        print(string.format("TUSKS %d camps became %d (%d without a place); a new camp is at most %.1f tiles from one of the game's, camps at least %.1f apart", were, now, missing, far, near))
+    end
 end
 
 -- The swamp's zones. What the pass logged is used for two things only: how deep it says its

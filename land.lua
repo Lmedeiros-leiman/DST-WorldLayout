@@ -43,8 +43,9 @@ local WORMHOLES = GetModConfigData("wormhole_areas")
 local ISLAND = GetModConfigData("island_wormhole") or 0   -- 0 never, 1 one world in 100, 100 always
 local NESTS = GetModConfigData("spread_nests")
 local SWAMP = GetModConfigData("swamp_zones")
+local TUSKS = GetModConfigData("tusk_overpopulation") or 0   -- 0 never, 1 one world in 100, 100 always
 local DEBUG = GetModConfigData("debug_map")
-if not (WORMHOLES or NESTS or SWAMP) then
+if not (WORMHOLES or NESTS or SWAMP or TUSKS > 0) then
     return
 end
 -- The game loads map/network (the Graph class) only when generation starts, after mods.
@@ -85,6 +86,12 @@ local OTHER_MIN = 22       -- an end moved to another biome: at least this far f
 local OTHER_REACH = 110    -- and at most this many walking tiles from it
 local OTHER_POOL = 60      -- it is picked among this many spots nearest to where it stood
 local ISLAND_CHANCE = 0.01
+-- MacTusk overpopulation, a meme world: every camp the game made gets more camps around it
+local TUSK_CHANCE = 0.01
+local TUSK_TIMES = 5         -- camps afterwards for each camp the game made
+local TUSK_NEAR = { 5, 14 }  -- tiles from the game's camp to a new one
+local TUSK_APART = 5         -- tiles between two camps
+local TUSK_PORTAL = 20       -- tiles from the spawn portal: no new camp nearer
 local LATER_CLEAR = 6      -- world units from the island wormhole to the edge of anything the game builds on an island later
 local NEST_GAP = { 40, 30, 20 }  -- tiles: a nest with another nest or a MacTusk camp nearer than the first moves; where it
                                  -- goes it keeps the first from them all, or the next when there is no such place
@@ -1729,12 +1736,76 @@ local function plan_nests(m, entities, wormholes)
     return moves, stuck
 end
 
+-- MacTusk overpopulation: TUSK_TIMES - 1 new camps around every camp the game made, each on a free
+-- mainland tile TUSK_NEAR tiles from it that can be walked to from it, 2 tiles off the water, off
+-- the roads, with nothing on it and nothing but plants and loose things on the 8 tiles around it,
+-- TUSK_APART from every other camp and TUSK_PORTAL from the spawn portal.
+-- Returns the new camps' tiles and how many found no tile.
+local function plan_tusks(m, rng)
+    local w = m.w
+    local camps = {}
+    for _, i in ipairs(m.at["walrus_camp"] or {}) do
+        if m.coast[i] ~= nil and m.coast[i] > 0 then camps[#camps + 1] = i end
+    end
+    if #camps == 0 then return nil, "no MacTusk camp on the mainland" end
+    local portals = m.at["multiplayer_portal"] or {}
+    local all, new, missing = {}, {}, 0
+    for _, c in ipairs(camps) do all[#all + 1] = c end
+    local reach = TUSK_NEAR[2]
+    for _, c in ipairs(camps) do
+        local near = walk(m, { c }, reach * 2)
+        local cx, cy = c % w, math.floor(c / w)
+        for _ = 2, TUSK_TIMES do
+            -- by choice: its own biome with clear ground around, another biome with clear ground,
+            -- then either with only plants and loose things around
+            local lists = { {}, {}, {}, {} }
+            for dy = -reach, reach do
+                for dx = -reach, reach do
+                    local x, y = cx + dx, cy + dy
+                    local d = dx * dx + dy * dy
+                    if x >= 1 and x < w - 1 and y >= 1 and y < m.h - 1 and d >= TUSK_NEAR[1] * TUSK_NEAR[1] and d <= reach * reach then
+                        local i = y * w + x
+                        local ok = near[i] ~= nil and (m.coast[i] or 0) >= 2 and not m.road[i] and not m.any[i]
+                        local clear = true
+                        for ey = -1, 1 do
+                            for ex = -1, 1 do
+                                local j = i + ey * w + ex
+                                ok = ok and not m.hard[j]
+                                clear = clear and not m.any[j]
+                            end
+                        end
+                        for _, o in ipairs(all) do ok = ok and dist2(m, i, o) >= TUSK_APART * TUSK_APART end
+                        for _, o in ipairs(portals) do ok = ok and dist2(m, i, o) >= TUSK_PORTAL * TUSK_PORTAL end
+                        if ok then
+                            local own = m.biome ~= nil and m.biome[i] ~= nil and m.biome[i] == m.biome[c]
+                            local list = lists[(clear and 0 or 2) + (own and 1 or 2)]
+                            list[#list + 1] = i
+                        end
+                    end
+                end
+            end
+            local list = {}
+            for k = 1, 4 do
+                if #lists[k] > 0 then list = lists[k]; break end
+            end
+            if #list > 0 then
+                local i = list[rng(#list)]
+                all[#all + 1] = i
+                new[#new + 1] = i
+            else
+                missing = missing + 1
+            end
+        end
+    end
+    return new, missing, #camps
+end
+
 local function land_pass(root, entities, width, height)
     if root.wormholeprefab ~= "wormhole" then return end   -- caves link tentacle pillars: nothing of theirs is touched
     local markers = entities["wormhole_MARKER"]
     local do_wormholes = WORMHOLES and type(markers) == "table" and #markers >= 2
     local do_nests = NESTS and type(entities["moose_nesting_ground"]) == "table"
-    if not (do_wormholes or do_nests or SWAMP) then return end
+    if not (do_wormholes or do_nests or SWAMP or TUSKS > 0) then return end
 
     local t0 = G.os and G.os.clock and G.os.clock() or nil
     local m = read_map(entities, width, height)
@@ -1743,7 +1814,7 @@ local function land_pass(root, entities, width, height)
     if m.main == 0 then return end
     read_roads(m)
     read_biomes(m, root)
-    log("options: wormhole_areas=%s island_wormhole=%s spread_nests=%s swamp_zones=%s; %d road points, %s", tostring(WORMHOLES), tostring(ISLAND), tostring(NESTS), tostring(SWAMP), m.road_points, m.biome_note)
+    log("options: wormhole_areas=%s island_wormhole=%s spread_nests=%s swamp_zones=%s tusk_overpopulation=%s; %d road points, %s", tostring(WORMHOLES), tostring(ISLAND), tostring(NESTS), tostring(SWAMP), tostring(TUSKS), m.road_points, m.biome_note)
     local seed = G.tonumber(G.rawget(G, "SEED")) or 1
 
     -- The swamp first: the rest is planned around where its dangers end up.
@@ -1796,6 +1867,33 @@ local function land_pass(root, entities, width, height)
             log("swamp: left as the game made it (%s)", tostring(info))
         else
             log("error in the swamp plan, the swamp is left as the game made it: %s", tostring(moves))
+        end
+    end
+
+    -- The meme world of MacTusk camps, before the rest: wormholes and nests then keep their
+    -- distance from the new camps as from any camp.
+    if TUSKS >= 100 or (TUSKS > 0 and make_rng(seed + 15485863)() < TUSK_CHANCE) then
+        local ok, new, missing, were = G.pcall(plan_tusks, m, make_rng(seed + 32452843))
+        if ok and new ~= nil then
+            local list = entities["walrus_camp"]
+            local n0 = #list
+            local hard, any, at = m.hard, m.any, m.at
+            for _, i in ipairs(new) do
+                local x, z = world_xz(m, i)
+                list[#list + 1] = { x = x, z = z }
+            end
+            local indexed, err = G.pcall(index_entities, m, entities)
+            if indexed then
+                log("MacTusk overpopulation: %d camps became %d (%d found no place)", were, were + #new, missing)
+            else
+                for k = #list, n0 + 1, -1 do list[k] = nil end
+                m.hard, m.any, m.at = hard, any, at
+                log("error after the MacTusk plan, the game's camps kept: %s", tostring(err))
+            end
+        elseif ok then
+            log("MacTusk overpopulation: the game's camps kept (%s)", tostring(missing))
+        else
+            log("error in the MacTusk plan, the game's camps kept: %s", tostring(new))
         end
     end
 

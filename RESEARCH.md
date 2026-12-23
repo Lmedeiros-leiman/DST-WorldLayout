@@ -337,6 +337,25 @@ Tried and dropped: keeping 2 tiles around an off-centre thing of any kind (pig h
 
 Not tested yet: played in game (merms and spiders meeting at the border of their groups, walking the way through), ARM under box64 timing. The checks on the trees' and tentacles' depth are medians and shares, so a single stray is not caught unless it breaks a distance rule. One Uncompromising Mode save has 2 of its 41 reeds in gaps with no free tile for a tentacle within reach, which is why the reed check asks for 95%.
 
+## MacTusk overpopulation: `land.lua`
+
+A meme world (asked for on 2026-12-23): when it is rolled, every MacTusk camp ends up as five. "Times five" is read as the total, so each camp the game made on the mainland gets four new ones and 3 camps become 15.
+
+- **Roll.** Option `tusk_overpopulation`: 0 never, 1 one world in 100 (default), 100 always. The roll uses the world's seed and its own number stream, so it doesn't shift the island wormhole's roll or any other choice.
+- **Where.** A new camp goes on a tile 5 to 14 tiles (straight line) from the game's camp that can be walked to from it within 28 tiles, at least 2 tiles from water, not on a road, with nothing on the tile and nothing but clutter (trees, grass, rocks and the like) on the 8 tiles around it, 5 tiles from every other camp, old or new, and 20 from the spawn portal. Of such tiles it prefers, in this order: the camp's own biome with the 8 tiles around bare, another biome with them bare, then either with clutter around. One is taken at random. Nothing is removed.
+- **What is added.** Only a `walrus_camp` record at the tile's centre. The camp prefab needs nothing else from the room: it spawns its own hunting party in winter. Uncompromising Mode adds ghost walruses and bear traps to the camp rooms' own lists; those are not copied, so with that mod the new camps are plain ones.
+- **Order.** After the swamp zones and before the safety map, the wormholes and the nests, with the entity index rebuilt, so every later rule that names a MacTusk camp (no wormhole within 20 tiles, a nest 40 tiles off) counts the new camps too.
+- **Failure.** The plan is made under `pcall` before any record is added. An error, or no camp on the mainland, leaves the game's camps alone and says so in the log. A camp with fewer than four fitting tiles gets fewer and the log counts them. If the index can't be rebuilt, the new records are taken out again.
+
+### Test results
+
+- `test/land_offline.lua` on 42 saved worlds, six option sets each (forced; forced with the island wormhole and another seed; off; defaults with the debug map; another seed; forced with wormholes and nests off): 252 runs pass. The test checks: the game's camps are all still there; with the option off the log says nothing and the count is unchanged; when forced the log must say it was done; the count is five times the camps minus those the log says found no place, and equals the world's; every new camp is on mainland land, alone on its tile, 1.5 tiles off every road, 5 to 14 tiles from the nearest camp the game made, 5 from every other camp and 20 from the portal.
+- Numbers from the 126 forced runs: 4 camps became 20 in 72 runs and 1 became 5 in 54; no camp was left without a place; the farthest new camp is 14.0 tiles from its camp and the closest pair 5.0 apart; the wormhole areas were planned in every run. One of the 84 runs with the default setting rolled the meme by chance.
+- Planted faults, 8 worlds each, runs that fail: camps 2 tiles apart 7; new camps up to 30 tiles out 8; camps allowed on roads and on taken tiles 6; one camp short without the log saying so 8. The portal rule switched off fails none: no camp in these worlds stands within 34 tiles of the portal, so that check has nothing to catch here.
+- On the local dedicated server (build 768999) with the meme forced: two medium worlds with defaults (3 attempts) and one with the live settings and Uncompromising Mode: "1 camps became 5 (0 found no place)" in each, no Lua error. In the Uncompromising Mode world the wormhole areas fell back to the game's wormholes ("no room for three ends" around five centres in that mod's Hooded Forest). The same save with the four new camps taken out fails the same way, so the camps are not the cause; it is the first such fallback in 34 attempts with that mod and is not fixed here.
+
+Not tested yet: played in game (five hunting parties in one place in winter), a world whose camp stands near the portal.
+
 ## Plan: reject bad layouts
 
 A server-side world-gen mod that scores each generated layout and rerolls bad ones. Vanilla content stays as it is; the mod only filters.
