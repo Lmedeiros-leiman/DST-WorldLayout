@@ -337,6 +337,103 @@ Tried and dropped: keeping 2 tiles around an off-centre thing of any kind (pig h
 
 Not tested yet: played in game (merms and spiders meeting at the border of their groups, walking the way through), ARM under box64 timing. The checks on the trees' and tentacles' depth are medians and shares, so a single stray is not caught unless it breaks a distance rule. One Uncompromising Mode save has 2 of its 41 reeds in gaps with no free tile for a tentacle within reach, which is why the reed check asks for 95%.
 
+## Roads: `roads.lua`
+
+### What the game does
+
+- A road is a list of points in the save, `save.map.roads[k] = { weight, {x, z}, ... }`, in world units (4 to a tile) cut to 0.1. `map/forest_map.lua` (line 1029 on) copies them there from `WorldSim:GetRoad` as the last thing `Generate` does. The first road gets weight 3, the others the engine's own. A road of fewer points than a random 3 to 5 is left out.
+- `gamelogic.lua` (line 864) draws the lines when the world loads: weight 3 with the road's texture, any other with the path's. No turf is changed, so rewriting the list is enough. `worldgen_main.lua` (line 422) looks `forest_map.Generate` up when it calls it, so a wrapper set by the mod is used.
+- `WorldSim:DrawRoads` works from the rooms. A room with the tag `RoadPoison` gets a flag (`map/network.lua` line 1040) and no road is drawn to it: the Oasis desert (Lightning Bluff), the "Killer bees!" blocker, the Moose/Goose breeding ground, the Moon Stone's room, the blank rooms between regions, the islands, and Uncompromising Mode's giant trees. The Dragonfly's room does not have the tag.
+- The game's own roads still clip the edge of such rooms: 7 of 42 worlds have a road through a corner of the goose ground.
+- `WorldSim:GetPointsForSite` lists a room's tiles but leaves out the ones something stands on. `WorldSim:GetSitePolygon` gives the room's outline, which agrees with the saved room map on about 99% of the tiles. The mod uses both.
+
+### Rules and order
+
+The plan is made on a copy of the game's roads and the save gets the result only when all of it worked.
+
+1. Read the roads. Cut loops round less than 200 tiles of land, or round less than 2.5 tiles of land per tile of road. Straighten a run that is 2.4 times longer than the line between its ends. Drop stubs under 10 tiles.
+2. Lead a stretch that runs over something that stays around it.
+3. Join the pieces, shortest way first, over open mainland. A way costs more near the coast and wanders a little, so it does not look ruled. The spawn portal counts as a piece. So do the Pig King and the Dragonfly when the game had a road at them.
+4. Check every tile of the result. A new stretch over water, over something that stays or in a `RoadPoison` room drops the whole plan.
+5. Plan the swamp, then the wormholes, against the new roads.
+6. Lead a road to each wormhole area that has none within 8 tiles. It keeps out of the rearranged swamp and 2 tiles around it, and 3 tiles from every wormhole.
+7. Plan the goose nests. Remove plants from the lines. Save the roads after `Generate`.
+
+The roads come first because the swamp's way through follows the road, and swamp, wormholes and nests keep off roads. The leads need the areas, so they are a second, smaller plan. If only the leads fail, the roads of step 4 stay: everything after them was placed against those.
+
+Going back to the game's roads happens before anything else is placed. The roads are turned into the save's form when they are planned (`for_save` in `land.lua`), so an error there is an error of the plan; writing the save later only hands that list over. (The game gives the land pass and the save the same width and height.)
+
+Since 2026-12-23, between steps 3 and 4: pieces still apart are joined once more with the `RoadPoison` rooms open, at twice the cost, and never those of the task `Lightning Bluff` (the Oasis desert). Measured first: on 42 saves the joined roads ended in 1, 2, 3 and 4 pieces in 8, 18, 10 and 6 worlds, and with every such room open in 1 piece in 40. The rooms in the way were killer bee fields (9 worlds or more), the Moon Stone's room (7), goose breeding grounds (5) and the Oasis desert. With the crossings and the desert shut: 1 piece in 21 worlds, 2 in 21; 25 worlds have a crossing, of 31 tiles in the middle and 61 at most. Opening the desert too gives 1 piece in 40 worlds; it stays shut because the owner wants the Oasis left a desert.
+
+Two more changes to `touch` came from test worlds where two roads ran side by side and shut in a strip of land without making a loop the plan could see: two points of different roads under 2 tiles apart become one, and a road is led through a point of another within 2 tiles of it also when that point lies near one of the road's own ends.
+
+### Styles
+
+`ROADS.STYLES` holds what each style does. `joined` is the default. Medians over the same 42 saves (land pass option defaults, `test/land_offline.lua style=<name>`):
+
+| Style | Pieces | Loose ends | Length (tiles) | Land within 10 tiles of a road | Portal to a road | Pig King | Wormhole |
+|---|---|---|---|---|---|---|---|
+| `vanilla` | 8 | 24 | 1294 | 50% | 4.8 | 0.5 | 7.5 |
+| `joined` | 2 | 15 | 1006 | 43% | 2.5 | 2.5 | 7.5 |
+| `spine` | 1 | 6.5 | 502 | 22% | 3.8 | 3.2 | 15 |
+| `ring` | 1 | 7 | 613 | 24% | 4 | 4 | 13 |
+| `sparse` | 1 | 3 | 192 | 9% | 3.2 | 4 | 46.5 |
+
+`spine`, `ring` and `sparse` drop the parts of the mainland they cannot reach, so they are always one piece.
+
+### Rings, and one of three per world
+
+Asked for on 2026-12-23: a world picks one of three kinds of roads, "joined where the road kinda goes everywhere", "a sparse with disconnected self contained rings", and the game's own roads as the odd "chaos" one. The option `roads` is `mix` by default: `ROAD_MIX` in `land.lua` holds the three with their chances (joined 50, rings 30, the game's own 20 in 100), and the world's seed picks. The pass logs the kind it picked. `ROAD_STYLE` still overrides it.
+
+`rings` (`draw_rings` and `draw_loop` in `roads.lua`). The first build drew circles of 10 to 22 tiles round landmarks. The owner's answer: "the ideia was for the ring to go around the entire biome, not just a part of it, also the ring would kinda not be specifically ring shapped, just a looping road that ends on its beggining." So:
+
+- A biome is one of the game's tasks (`m.biome`). One under 400 tiles counts as part of the neighbour it shares the longest edge with: the clearing round the spawn portal is a task of its own of about 100 tiles, and without this the portal's biome could never hold a loop (the portal had a road within 6 tiles in 3 of 42 worlds).
+- Every mainland tile gets its depth in its biome: 1 on the biome's edge, counted over 8 neighbours.
+- A biome's core is the biggest piece of its tiles at depth 6 or more, widened by 2 tiles back to depth 4. The widening drops arms too thin for a road to go in and come back out. A core with under 240 tiles, or under 0.6 of the biome's tiles at depth 4 or more, gives no loop: the loop would go round one arm of the biome and leave another out. The finished loop is measured the same way, since its points cut the outline's corners: on 42 saves a loop goes round 0.90 of those tiles in the middle, 0.79 or more in nine of ten, and the 3 of 170 under 0.6 are not drawn.
+- The core's outline is walked in order (Moore's neighbour tracing) and a point is put on it every 8 tiles or so, moved up to 3 tiles to open ground. The road goes from point to point with the same way-finding as the other styles, kept inside the biome. A point that cannot be reached is left out; two in a row and the biome gets no loop. Three starting places along the outline are tried.
+- The loop of the portal's biome bends in to the tile beside the portal when the outline passes 5 to 45 tiles from it: the points within three quarters of that distance along the outline give way, so the loop comes in and goes out at a wide angle. A loop that had to leave the bend out is not taken; after three tries the biome gets a loop without the bend.
+- A loop none of whose stretches meets another but its two neighbours, with every point on two stretches, and with 240 tiles inside it.
+- 4 to 7 loops by the seed (3 to 5 at first; the owner asked for one or two more, and every one of the 42 test worlds has room for 6 to 13): the portal's biome first, then the biggest biomes by their tiles (the owner asked for loops on the biggest only; before that the Pig King's and the Dragonfly's came second and third, then the biome farthest from the loops so far). With no exception for the portal's biome, 17 of 42 worlds had no road within 6 tiles of the portal; with it, 4. Two rules kept big biomes without a loop and went: a loop had to lie on ground a road could reach from the portal (it joins nothing, so that says nothing), and a biome with a road-free room in it failed whole (now the room is no part of the biome and the loop goes round the rest). Before, the loops were the n biggest biomes without the swamp in 4 of 42 worlds and the biggest biome had none in 8; after, at most one of the n biggest is without a loop in every world (the portal's biome may take its place) and the biggest has none in 1. Loops keep 6 tiles apart. With under 2 loops the game's roads stay.
+- The swamp gets none. Its zones go from its edge inwards, and a road 4 tiles inside the edge takes the ground the merm houses and spider dens go on: one test world came out with its two spider dens apart.
+- None of the game's roads stay, so nothing is excused for having been a road (`m.was_road` is empty for this style). The steps that cross, mend and cut loops in the other styles are skipped, and no road is led to the wormhole areas.
+
+A third kind was tried and dropped: `tidied`, the game's roads with loops cut and zigzags straightened but nothing joined. In 9 of 42 worlds the tidying took away the stretch nearest the portal (4 to 13 tiles became 16 to 40), so it needed a new road to the portal, and the game's own roads were asked for instead.
+
+Review by GPT-6.3 Astra (high) of the first biome loops, 2026-12-23, 7 findings, all taken: the excuses for the game's roads applied to rings; a loop could cross itself inside the two tiles round a point where crossing is let through; a loop could go round half a biome; a tie between biomes went by the order the game lists rooms in; one loop alone was accepted; the land inside a loop was not counted in its own biome; and the test could not tell that the seed had picked the game's roads when every other option was off. Review by GPT-6.2 Sol (medium) of the crossings and these fixes, 4 findings, all taken: the share of the biome was measured on the core and not on the finished loop; the excuse for a crossing also covered Oasis desert ground beside it (that ground is never excused now); a loop could drop the bend to the portal and still be taken; and a second, late way of writing the save's list was left in. Astra's ideas, not built: joined roads that favour shortcuts by the walking they save, rings that pass resource clusters, rings that come near each other at land crossings, and `spine` as a fourth kind.
+
+Tests, 42 saved worlds, 9 option sets, 378 runs: all pass.
+
+- `style=rings` with the save's seed and with `seed=9`: loops per world 3, 4 and 5 in 13, 14 and 15 worlds (seed 9: 11, 1 and 30). Road length 453 to 1276 tiles, median 868 (the game's: 1294). The portal has a road within 6 tiles in 38 of 42 worlds, median 3.0 tiles; in the other 4 its biome holds no loop.
+- `roads=mix` with the saves' own seeds: joined in 22 worlds, rings in 9, the game's own in 11.
+- Joined (defaults, `seed=3`, `island_wormhole=100 seed=7`): 126 of 126, with the two worlds that failed before.
+- The road step takes 0.8 to 1.5 s of a 5 to 9 s land pass (6 runs at once).
+- The test checks for rings: every road closed, none crossing itself, 2 or more, as many pieces as roads, no two within 5 tiles, as many loops of 200 tiles or more as roads, every road inside one biome and round half or more of that biome's tiles 4 deep (counted by the test's own depths), and what the pass says about the portal. For joined: tiles in road-free rooms only when the pass says it crossed one, and never in the Oasis desert.
+- Planted fault, 42 saves: crossings allowed through the Oasis desert too. The test fails 19 worlds, each for a road in a `Lightning Bluff` room.
+- Local dedicated server, build 768999: one world with `roads = "rings"` (3 closed roads saved, a road by the portal) and one with `roads = "joined"` (23 roads saved, 2 pieces). No Lua error in either, both saved through the list made at plan time, and the offline test passes on both saves.
+- Planted fault, 8 saves, on the first biome loops: loops allowed out of their biome and onto its edge. Caught on all 8.
+
+## Tumbleweed spawners: `land.lua`
+
+Asked for by the owner: a world with 2 spawners felt stingy.
+
+### What the game does
+
+- `map/rooms/forest/DLCrooms.lua` lists `tumbleweedspawner` among the things scattered over four rooms: `BGBadlands` (weight .05), `Badlands` (.1), `BuzzardyBadlands` (.1) and `Lightning` (.1, a room no task of the forest uses). The first three are rooms of the task `Badlands`, the Dragonfly's desert. `DragonflyArena`, `HoundyBadlands` and `BarePlain` have none, and neither has any room of the Oasis desert (`Lightning Bluff`).
+- `prefabs/tumbleweedspawner.lua`: a spawner keeps 4 to 7 tumbleweeds (rolled once, saved), lets them all out when the world starts, grows one back every 1.5 days and lets it out on its own period of 0.5 to 3 days, off screen too.
+- On 42 saved worlds: 2 to 16 spawners a world, median 6.5 (2 in 3 worlds, 3 in 2, 4 in 3, 5 in 6). 57% stand in `BGBadlands`, 29% in `BuzzardyBadlands`, 13% in `Badlands`. The nearest to the Dragonfly is 9 to 45 tiles from it, median 18.
+- The world's own setting (`tumbleweed`: never, rare, default, often, always) is applied after the land pass runs: on a world set to rare the pass saw 5 spawners and the save holds 3. So the pass leaves a world alone when its setting is not the default. It reads the setting from the level the wrapped `forest_map.Generate` is called with, which is the level after every mod's `AddLevelPreInit` changes; `GEN_PARAMETERS` holds it as it was before them (review, GPT-6.2 Sol).
+
+### Rules
+
+- Option `tumbleweed_min`, 5 by default (0: the game's count; 4, 5, 6, 8). A world with at least one spawner and fewer than that gets more, up to it. A world with none gets none: it has no desert for them or is set to never.
+- Where: a tile a `BGBadlands`, `Badlands` or `BuzzardyBadlands` room of the task `Badlands` still lists (so nothing stands on it and no set piece took it), with land on all eight sides, off the roads and off the spots the wormholes and goose nests took. It runs after those, so it needs none of their ground.
+- One by chance among the tiles 12 from every spawner, the game's and the new; with no such tile, the tile farthest from them, and the log says how many went that way; none nearer than 2 tiles. A new spawner stands up to 1 unit off its tile's centre, as the game puts a room's things, and the 12 tiles are kept from where it stands: when the offset would bring it inside them it stands on the centre. The game's spawners are not moved.
+
+### Test results
+
+- Offline, 42 saved worlds: the 9 option sets with the default of 5; `tumbleweed_min` 0 and 8 (8 also with every other land option off, with two seeds); the world set to rare tumbleweeds; and, to crowd the desert, 12 and 40: 672 runs, all pass. With 5, 8 worlds get 1 to 3 more, the nearest 12.0 tiles from another spawner. With 8, 24 worlds get 1 to 6 more; in one of them the desert had no tile 12 from the others for the last one, which stands 11.3 away, and the pass says so. A world set to rare gets none. None short of the count.
+- The test checks, with its own reading of the save's rooms: the game's spawners are the same records in the same places; the count is the option's or the pass said why not; each new one stands in one of the three rooms of `Badlands`, on a tile that held nothing, with land all round; the nearest distance the pass logs is the one the test measures from where they stand; and one under 12 tiles is allowed only when the pass said no tile was that far, and then it must stand on its tile's centre (the code before that rule fails this on 12 of 12 crowded worlds). A planted fault (any room of the desert allowed) fails on 13 of the 24 worlds that got spawners with the option at 8.
+- Real dedicated server, build 768999: worlds with the option at 8, one of them with the roads option off (the game placed 4 and 5; the saves hold 8, in those rooms), and one world set to rare tumbleweeds (left alone, and said so). No Lua error.
 ## MacTusk overpopulation: `land.lua`
 
 A meme world (asked for on 2026-12-23): when it is rolled, every MacTusk camp becomes a village. "Times five" is read as the total, so each camp the game made on the mainland gets four new ones and 3 camps become 15. The first build spread the new camps 5 to 14 tiles out and 5 apart; the same day that was changed to camps packed together, "a city".
