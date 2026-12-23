@@ -113,6 +113,8 @@ local ZONE_MIDDLE = 0.30   -- and in the middle zone; the rest is the centre
 local EDGE_DEEP = 3        -- walking tiles: the edge zone is at least this deep, so a tentacle (reach 1 tile), a merm
                            -- house or a spider den is never nearer than this to the swamp's border or the way through,
 local MIDDLE_DEEP = 2      -- and the middle zone this deep
+local ZONE_FUZZ = 2        -- tiles: a zone's border is a band this wide on each side of its line, where a tile falls
+                           -- to either zone by chance, the likelier the nearer. The first EDGE_DEEP tiles stay edge.
 local SIDE_REACH = 30      -- walking tiles outside the swamp: ways in this near each other are one side of it
 local SIDE_MIN = 3         -- tiles: a narrower way in is not counted,
 local SIDE_LAND = 100      -- nor one from less land than this (other turf inside the swamp, under a set piece)
@@ -693,9 +695,15 @@ local function plan_swamp(m, entities, rng)
     if vals[#vals] < t2 then
         return nil, string.format("it is too narrow: %.1f tiles at its deepest", vals[#vals] / 2)
     end
+    -- Fuzzy borders: a tile's zone goes by its depth plus a step of chance, so the zones run into
+    -- each other over a band instead of meeting on a line. The first EDGE_DEEP tiles are edge
+    -- whatever the chance says: that is the distance the dangers keep from the way in.
+    local fuzzy = {}
+    for _, i in ipairs(tiles) do fuzzy[i] = (depth[i] or 0) + (rng() * 2 - 1) * ZONE_FUZZ * 2 end
     local function zone(i)
-        local d = depth[i] or 0
-        return d < t1 and 1 or d < t2 and 2 or 3
+        local d = fuzzy[i]
+        if (depth[i] or 0) < EDGE_DEEP * 2 or d < t1 then return 1 end
+        return d < t2 and 2 or 3
     end
 
     local function tile_of(e)
@@ -933,7 +941,7 @@ local function plan_swamp(m, entities, rng)
         if not used[i] then bed[#bed + 1] = i end
     end
     table.sort(bed, function(a, b)
-        if depth[a] ~= depth[b] then return depth[a] > depth[b] end
+        if fuzzy[a] ~= fuzzy[b] then return fuzzy[a] > fuzzy[b] end
         return a < b
     end)
     for k = #bed, #movers.reeds * REED_BED + 1, -1 do bed[k] = nil end
@@ -992,12 +1000,16 @@ local function plan_swamp(m, entities, rng)
         end
     end
 
-    local sizes = { 0, 0, 0 }
-    for _, i in ipairs(tiles) do sizes[zone(i)] = sizes[zone(i)] + 1 end
+    local sizes, crossed = { 0, 0, 0 }, 0   -- crossed: tiles the chance put in another zone than their depth alone would
+    for _, i in ipairs(tiles) do
+        local z, d = zone(i), depth[i] or 0
+        sizes[z] = sizes[z] + 1
+        if z ~= (d < t1 and 1 or d < t2 and 2 or 3) then crossed = crossed + 1 end
+    end
     local counts = {}
     for _, p in ipairs(SWAMP_THINGS) do counts[#counts + 1] = string.format("%d %s", #movers[p], p) end
     return moves, {
-        tiles = #tiles, sides = #wide, sizes = sizes, t1 = t1 / 2, t2 = t2 / 2, deepest = vals[#vals] / 2,
+        tiles = #tiles, sides = #wide, sizes = sizes, crossed = crossed, t1 = t1 / 2, t2 = t2 / 2, deepest = vals[#vals] / 2,
         counts = table.concat(counts, ", "), groups = { nm, ns }, left = left, bare = bare, loose = loose, way = way_list,
     }
 end
@@ -1750,10 +1762,10 @@ local function land_pass(root, entities, width, height)
                 mv[4] = math.floor((z + rng() * 2 - 1) * 100) / 100
             end
             local lines = {
-                string.format("swamp: %d tiles, %s; edge zone %d tiles (to %.1f tiles deep), middle zone %d (to %.1f), centre %d (to %.1f)",
+                string.format("swamp: %d tiles, %s; edge zone %d tiles (to %.1f tiles deep), middle zone %d (to %.1f), centre %d (to %.1f); %d tiles across a zone's line by chance",
                     info.tiles, info.sides >= 2 and string.format("a way through between %d sides", info.sides)
                         or info.sides == 1 and "a dead end with one side to the land" or "no way in from the land",
-                    info.sizes[1], info.t1, info.sizes[2], info.t2, info.sizes[3], info.deepest),
+                    info.sizes[1], info.t1, info.sizes[2], info.t2, info.sizes[3], info.deepest, info.crossed),
                 string.format("swamp: rearranged %d things (%s; %d merm groups, %d spider groups); %d in or beside set pieces left alone",
                     #moves, info.counts, info.groups[1], info.groups[2], info.left),
             }

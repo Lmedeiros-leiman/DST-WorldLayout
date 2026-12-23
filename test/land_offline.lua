@@ -505,12 +505,14 @@ end
 -- The swamp's zones. What the pass logged is used for two things only: how deep it says its
 -- zones are, and the way through; the swamp, its border and the depths are worked out here.
 do
-    local zones, cleared, left
+    local zones, cleared, left, crossed
+    local FUZZ = 2   -- land.lua's ZONE_FUZZ: tiles each side of a zone's line where a tile falls to either zone
     local way = {}
     local t1, t2
     for _, l in ipairs(lines) do
         local a, b = l:match("swamp: %d+ tiles, .- edge zone %d+ tiles %(to ([%d.]+) tiles deep%), middle zone %d+ %(to ([%d.]+)%)")
         if a then zones, t1, t2 = l, tonumber(a), tonumber(b) end
+        crossed = crossed or tonumber(l:match("(%d+) tiles across a zone's line by chance"))
         local body = l:match("swamp: set pieces: .- the way through: (.*)")
         if body then
             for x, y in body:gmatch("(%d+),(%d+)") do way[#way + 1] = y * w + x end
@@ -665,7 +667,8 @@ do
                 local d = math.min(nearest(i, border), nearest(i, way))
                 least[b.prefab] = math.min(least[b.prefab], d)
                 check(d >= 2.8, "%s moved to %d,%d, %.1f tiles from the swamp's border or the way through", b.prefab, x, y, d)
-                check((depth[i] or 0) * 1.5 >= t1 - 1e-6, "%s moved to %d,%d in the edge zone (depth %d, the zone goes to %.1f)", b.prefab, x, y, depth[i] or 0, t1)
+                -- the zones' borders are fuzzy: FUZZ tiles into the edge zone at most, and never its first 3 tiles
+                check((depth[i] or 0) * 1.5 >= math.max(3, t1 - FUZZ) - 1e-6, "%s moved to %d,%d in the edge zone (depth %d, the zone goes to %.1f)", b.prefab, x, y, depth[i] or 0, t1)
                 if b.prefab ~= "tentacle" then
                     -- 6 walking tiles from the way through is 5.6 in a straight line
                     check(nearest(i, way) >= 5.6, "%s moved to %d,%d, %.1f tiles from the way through", b.prefab, x, y, nearest(i, way))
@@ -693,16 +696,17 @@ do
         end
         local at_edge = 0
         for _, i in ipairs(plants) do
-            if (depth[i] or 0) < t1 then at_edge = at_edge + 1 end
+            if (depth[i] or 0) < t1 + FUZZ then at_edge = at_edge + 1 end
         end
-        check(#plants == 0 or at_edge >= 0.75 * #plants, "%d of %d trees and bushes in the edge zone", at_edge, #plants)
+        check(#plants == 0 or at_edge >= 0.75 * #plants, "%d of %d trees and bushes in the edge zone or its fuzzy border", at_edge, #plants)
+        check((crossed or 0) > 0, "the zones' borders are not fuzzy: no tile across a zone's line")
         check(#plants == 0 or #of.tentacle == 0 or median(of.tentacle) > median(plants), "tentacles (depth %d) are no deeper than trees and bushes (%d)",
             median(of.tentacle), median(plants))
         check(#of.reeds == 0 or #of.tentacle == 0 or median(of.reeds) >= median(of.tentacle), "reeds (depth %d) are less deep than tentacles (%d)",
             median(of.reeds), median(of.tentacle))
         local guarded = 0
         for _, i in ipairs(of.reeds) do
-            check((depth[i] or 0) * 1.5 >= t1 - 1e-6, "reeds moved to %d,%d in the edge zone", i % w, math.floor(i / w))
+            check((depth[i] or 0) * 1.5 >= math.max(3, t1 - FUZZ) - 1e-6, "reeds moved to %d,%d in the edge zone", i % w, math.floor(i / w))
             if nearest(i, of.tentacle) <= 3 then guarded = guarded + 1 end
         end
         check(#of.tentacle < #of.reeds or guarded >= 0.95 * #of.reeds, "%d of %d reeds have a tentacle within 3 tiles", guarded, #of.reeds)
