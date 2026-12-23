@@ -1469,16 +1469,16 @@ local function draw_loop(m, core, mine, depth, open, shut, turn, past)
 end
 
 -- A few closed roads, each on its own and each round one biome: the spawn portal's first (its loop bends in to
--- past, the tile beside the portal), then the Pig King's and the Dragonfly's desert, then the biome farthest
--- from the loops so far; never the swamp. Returns the network and how many, or nil when there is room for one loop or none.
-local function draw_rings(m, open, portal, past, king, rng)
+-- past, the tile beside the portal), then the biggest biomes there are, by their tiles; never the swamp. Returns the network and how many, or nil when there is room for one loop or none.
+local function draw_rings(m, open, portal, past, rng)
     local w, N = m.w, m.N
     local MARSH = G.WORLD_TILES.MARSH
     -- A biome here is one of the game's, but a small one (the clearing round the spawn portal is its own, of about
-    -- 100 tiles) counts as part of the neighbour it shares the longest edge with.
+    -- 100 tiles) counts as part of the neighbour it shares the longest edge with. The rooms the game keeps roads
+    -- out of are no part of it: the loop of a biome with such a room goes round the rest.
     local biome, size, edge, low = {}, {}, {}, {}
     for i = 0, N - 1 do
-        local b = m.pass[i] and m.biome[i]
+        local b = m.pass[i] and not m.poison[i] and m.biome[i]
         if b then biome[i] = b; size[b] = (size[b] or 0) + 1; low[b] = low[b] or i end
     end
     for i = 0, N - 1 do
@@ -1525,9 +1525,9 @@ local function draw_rings(m, open, portal, past, king, rng)
         local b = m.pass[i] and biome[i]
         if b then
             -- in the order of their first tile: the numbers the biomes have come from the order the game lists rooms in
-            if all[b] == nil then all[b] = { mine = {}, n = 0, sx = 0, sy = 0, key = b, marsh = 0, deep = {} }; order[#order + 1] = all[b] end
+            if all[b] == nil then all[b] = { mine = {}, n = 0, key = b, marsh = 0, deep = {} }; order[#order + 1] = all[b] end
             local t = all[b]
-            t.mine[i], t.n, t.sx, t.sy = true, t.n + 1, t.sx + i % w, t.sy + floor(i / w)
+            t.mine[i], t.n = true, t.n + 1
             if m.tile[i] == MARSH then t.marsh = t.marsh + 1 end
             if (depth[i] or 0) >= RINGS_IN then t.deep[#t.deep + 1] = i end
         end
@@ -1561,7 +1561,6 @@ local function draw_rings(m, open, portal, past, king, rng)
             -- a loop round less than most of the biome would leave a whole arm of it out
             if held < RINGS_LAND or held < #t.deep * RINGS_SHARE then t.core = nil end
         end
-        t.x, t.y = t.sx / t.n, t.sy / t.n
     end
 
     local g = { V = {}, E = {}, w = m.w, h = m.h }
@@ -1572,20 +1571,12 @@ local function draw_rings(m, open, portal, past, king, rng)
     for _, t in ipairs(order) do
         if t.marsh >= t.n / 2 then t.core = nil end
     end
-    local fly = (m.at["dragonfly_spawner"] or {})[1]
-    local first = { portal and biome[portal], king and biome[king], fly and biome[fly] }
-    local function wanted(key)
-        for k = 1, 3 do
-            if first[k] == key then return 10 ^ (16 - k) end
-        end
-    end
+    local home = portal and biome[portal]
     while #rings < most do
         local pick, pn
         for _, t in ipairs(order) do
             if t.core ~= nil and not t.tried then
-                local near = huge
-                for _, o in ipairs(rings) do near = min(near, (o.x - t.x) ^ 2 + (o.y - t.y) ^ 2) end
-                local n = wanted(t.key) or (near < huge and near or t.n)
+                local n = t.key == home and huge or t.n
                 if pn == nil or n > pn then pick, pn = t, n end
             end
         end
@@ -1594,8 +1585,8 @@ local function draw_rings(m, open, portal, past, king, rng)
         -- Three starting places along the outline; for the portal's biome first with the bend to the portal, then
         -- without. The finished loop has to go round most of the biome too: its points cut the outline's corners.
         local ring
-        for try = 0, pick.key == first[1] and 5 or 2 do
-            ring = draw_loop(m, pick.core, pick.mine, depth, open, shut, (try % 3) * RINGS_STEP / 3, pick.key == first[1] and try < 3 and past or nil)
+        for try = 0, pick.key == home and 5 or 2 do
+            ring = draw_loop(m, pick.core, pick.mine, depth, open, shut, (try % 3) * RINGS_STEP / 3, pick.key == home and try < 3 and past or nil)
             if ring ~= nil then
                 local held = inside(ring, pick.deep, w)
                 if held < RINGS_LAND or held < #pick.deep * RINGS_SHARE then ring = nil end
@@ -1678,7 +1669,8 @@ local function shape(m, g, landmarks, portal, rng)
     end
     if style.shape == "rings" then
         local n
-        g, n = draw_rings(m, reach, portal, first[1][2][1][1], king[1] and king[1][4], rng)
+        -- on any ground that takes a road: a loop joins nothing, so no road has to get to it from the portal
+        g, n = draw_rings(m, m.step, portal, first[1][2][1][1], rng)
         if g == nil then return nil, "under two biomes with room for a loop" end
         local note = string.format("%d rings, %d tiles of road", n, total(g))
         -- a loop follows its biome's edge, so the portal can stand well inside it: no road is led there
