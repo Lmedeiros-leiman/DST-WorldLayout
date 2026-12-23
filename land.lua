@@ -34,8 +34,13 @@
 -- spider dens in groups beside each other further in, tentacles and reeds in the middle. A
 -- swamp that is the way from one part of the mainland to another also gets trees and bushes
 -- along the way through, and its tentacles keep off it. Nothing is added or taken away, and
--- set pieces in the swamp are left as they are. This runs first, so the wormholes and nests
--- are planned around where the tentacles, merms and spiders end up.
+-- set pieces in the swamp are left as they are. This runs before the wormholes and nests, so
+-- they are planned around where the tentacles, merms and spiders end up.
+--
+-- The roads (roads.lua): the game's roads are a dozen loose lines, most of them ending nowhere.
+-- They are joined into one network first, so the swamp, the wormholes and the nests are planned
+-- around the new roads; once the wormhole areas are known, a road is led to each of them. The
+-- game saves its own list of roads after all this, so the new list is put in the save there.
 
 local G = GLOBAL
 
@@ -43,8 +48,11 @@ local WORMHOLES = GetModConfigData("wormhole_areas")
 local ISLAND = GetModConfigData("island_wormhole") or 0   -- 0 never, 1 one world in 100, 100 always
 local NESTS = GetModConfigData("spread_nests")
 local SWAMP = GetModConfigData("swamp_zones")
+local TUSKS = GetModConfigData("tusk_overpopulation") or 0   -- 0 never, 1 one world in 100, 100 always
 local DEBUG = GetModConfigData("debug_map")
-if not (WORMHOLES or NESTS or SWAMP) then
+local ROAD = GetModConfigData("roads")
+local TUMBLE = GetModConfigData("tumbleweed_min") or 0   -- tumbleweed spawners a world has at the least; 0: as the game made it
+if not (WORMHOLES or NESTS or SWAMP or ROAD or TUMBLE > 0 or TUSKS > 0) then
     return
 end
 -- The game loads map/network (the Graph class) only when generation starts, after mods.
@@ -54,6 +62,13 @@ if Graph == nil or Graph.SwapOutWormholeMarkers == nil then
     print("[WorldLayout] land placement off: the game's wormhole linking was not found")
     return
 end
+
+modimport("roads.lua")
+-- How the roads are rewritten, one of ROADS.STYLES (roads.lua): the option names one, or "mix", which
+-- gives each world one of ROAD_MIX by its seed, with these chances in 100. A file that sets a world's
+-- theme can set ROAD_STYLE before this one is loaded, and then that one counts.
+local ROAD_MIX = { { "joined", 50 }, { "rings", 30 }, { "vanilla", 20 } }
+local STYLE = ROAD_STYLE or (type(ROAD) == "string" and ROAD ~= "mix" and ROAD) or "joined"
 
 local AREAS = 4
 -- walking tiles between two area centres; the next value is tried when four don't fit. An end
@@ -85,6 +100,12 @@ local OTHER_MIN = 22       -- an end moved to another biome: at least this far f
 local OTHER_REACH = 110    -- and at most this many walking tiles from it
 local OTHER_POOL = 60      -- it is picked among this many spots nearest to where it stood
 local ISLAND_CHANCE = 0.01
+-- MacTusk overpopulation, a meme world: every camp the game made becomes a village of camps
+local TUSK_CHANCE = 0.01
+local TUSK_TIMES = 5         -- camps afterwards for each camp the game made
+local TUSK_NEAR = { 2, 4 }   -- tiles from the game's camp to a new one
+local TUSK_WIDE = 8          -- and this far when there is no room that close
+local TUSK_APART = 2         -- tiles between two camps: an igloo is 1.5 tiles wide, so one can walk between them
 local LATER_CLEAR = 6      -- world units from the island wormhole to the edge of anything the game builds on an island later
 local NEST_GAP = { 40, 30, 20 }  -- tiles: a nest with another nest or a MacTusk camp nearer than the first moves; where it
                                  -- goes it keeps the first from them all, or the next when there is no such place
@@ -102,6 +123,11 @@ local BAN = 15             -- tiles around such a centre that the next try leave
 local SNAP = 6             -- tiles: an entity standing on water counts from the land this close to it
 
 -- The swamp's zones
+-- Tumbleweed spawners: map/rooms/forest/DLCrooms.lua gives them to these rooms of the Dragonfly's desert (the task
+-- "Badlands"), by chance: 2 to 16 a world on 42 worlds, half of them with 6 or fewer. Each keeps 4 to 7 tumbleweeds.
+local TUMBLE_TASK = "Badlands"
+local TUMBLE_ROOMS = { BGBadlands = true, Badlands = true, BuzzardyBadlands = true }
+local TUMBLE_GAP = 12      -- tiles from an added spawner to every other, where the desert has the room
 local SWAMP_TASK = "Squeltch"   -- the swamp is this task (map/tasks/forest.lua); its rooms are all marsh turf
 -- what is rearranged: everything else in the swamp stays where it is
 local SWAMP_THINGS = { "marsh_tree", "marsh_bush", "tentacle", "reeds", "pond_mos", "mermhouse", "spiderden" }
@@ -113,6 +139,8 @@ local ZONE_MIDDLE = 0.30   -- and in the middle zone; the rest is the centre
 local EDGE_DEEP = 3        -- walking tiles: the edge zone is at least this deep, so a tentacle (reach 1 tile), a merm
                            -- house or a spider den is never nearer than this to the swamp's border or the way through,
 local MIDDLE_DEEP = 2      -- and the middle zone this deep
+local ZONE_FUZZ = 2        -- tiles: a zone's border is a band this wide on each side of its line, where a tile falls
+                           -- to either zone by chance, the likelier the nearer. The first EDGE_DEEP tiles stay edge.
 local SIDE_REACH = 30      -- walking tiles outside the swamp: ways in this near each other are one side of it
 local SIDE_MIN = 3         -- tiles: a narrower way in is not counted,
 local SIDE_LAND = 100      -- nor one from less land than this (other turf inside the swamp, under a set piece)
@@ -280,46 +308,21 @@ local function read_map(entities, w, h)
 end
 
 -- Roads are lines the game draws over the turf (WorldSim:DrawRoads), not a turf of their own.
--- The game reads them back with WorldSim:GetRoad(index, join_islands) when it saves the map:
--- road count, weight, and the points' x and y in tiles. Marks the tiles along them.
+-- The game reads them back with WorldSim:GetRoad(index, join_islands) when it saves the map.
+-- Marks the tiles within ROAD_CLEAR of the lines: { weight, xs, ys } each, points in tiles.
+local function mark_roads(m, lines)
+    m.road, m.road_points = ROADS.tiles(m, lines, ROAD_CLEAR)
+    m.road_line = ROADS.tiles(m, lines, 1)   -- on a road's line or beside it
+end
+
 local function read_roads(m)
-    local ws = G.WorldSim
-    local w, h = m.w, m.h
-    local road = {}
-    local points = 0
-    local index, count = 0, 1
-    m.roads_read = true
-    while index < count do
-        local ok, num, _, xs, ys = G.pcall(ws.GetRoad, ws, index, false)
-        if not ok or type(num) ~= "number" or type(xs) ~= "table" or type(ys) ~= "table" then
-            log("error reading the roads, wormholes and nests are placed without regard to them: %s", tostring(num))
-            m.roads_read = false
-            break
-        end
-        count = math.min(num, 1000)
-        -- a road of fewer than 3 points is never saved, so never drawn (forest_map.lua keeps
-        -- roads of at least 3 to 5 points)
-        for k = 1, (#xs >= 3) and #xs or 0 do
-            local x1, y1 = xs[k], ys[k]
-            local x2, y2 = xs[k + 1] or x1, ys[k + 1] or y1
-            if type(x1) == "number" and type(y1) == "number" and type(x2) == "number" and type(y2) == "number" then
-                points = points + 1
-                local steps = math.max(1, math.ceil(math.max(math.abs(x2 - x1), math.abs(y2 - y1)) * 2))
-                for st = 0, steps do
-                    local tx = math.floor(x1 + (x2 - x1) * st / steps + 0.5)
-                    local ty = math.floor(y1 + (y2 - y1) * st / steps + 0.5)
-                    for dy = -ROAD_CLEAR, ROAD_CLEAR do
-                        for dx = -ROAD_CLEAR, ROAD_CLEAR do
-                            local nx, ny = tx + dx, ty + dy
-                            if nx >= 0 and nx < w and ny >= 0 and ny < h then road[ny * w + nx] = true end
-                        end
-                    end
-                end
-            end
-        end
-        index = index + 1
+    local lines, why = ROADS.read()
+    if lines == nil then
+        log("error reading the roads, wormholes and nests are placed without regard to them: %s", why)
     end
-    m.road, m.road_points = road, points
+    m.roads_read = lines ~= nil
+    mark_roads(m, lines or {})
+    return lines
 end
 
 -- Biomes. The world is made of tasks ("Speak to the king", "Badlands"...), each a group of
@@ -334,11 +337,13 @@ end
 local function read_biomes(m, root)
     local w, h = m.w, m.h
     local biome, keys, names, count, mapped = {}, {}, {}, 0, 0
-    local listed = {}
+    local listed, room = {}, {}
+    m.room = room   -- the name of the room that lists a tile
     local ok, err = G.pcall(function()
         local ws = G.WorldSim
         for id in pairs(root:GetNodes(true)) do
             local task = tostring(id):match("^([^:]*)")
+            local name = tostring(id):match("([^:]*)$")
             local xs, ys = ws:GetPointsForSite(id)
             if type(xs) == "table" and type(ys) == "table" then
                 for k = 1, #xs do
@@ -350,6 +355,7 @@ local function read_biomes(m, root)
                             if biome[i] == nil then mapped = mapped + 1 end
                             biome[i] = keys[task]
                             listed[i] = true
+                            room[i] = name
                         end
                     end
                 end
@@ -693,9 +699,15 @@ local function plan_swamp(m, entities, rng)
     if vals[#vals] < t2 then
         return nil, string.format("it is too narrow: %.1f tiles at its deepest", vals[#vals] / 2)
     end
+    -- Fuzzy borders: a tile's zone goes by its depth plus a step of chance, so the zones run into
+    -- each other over a band instead of meeting on a line. The first EDGE_DEEP tiles are edge
+    -- whatever the chance says: that is the distance the dangers keep from the way in.
+    local fuzzy = {}
+    for _, i in ipairs(tiles) do fuzzy[i] = (depth[i] or 0) + (rng() * 2 - 1) * ZONE_FUZZ * 2 end
     local function zone(i)
-        local d = depth[i] or 0
-        return d < t1 and 1 or d < t2 and 2 or 3
+        local d = fuzzy[i]
+        if (depth[i] or 0) < EDGE_DEEP * 2 or d < t1 then return 1 end
+        return d < t2 and 2 or 3
     end
 
     local function tile_of(e)
@@ -933,7 +945,7 @@ local function plan_swamp(m, entities, rng)
         if not used[i] then bed[#bed + 1] = i end
     end
     table.sort(bed, function(a, b)
-        if depth[a] ~= depth[b] then return depth[a] > depth[b] end
+        if fuzzy[a] ~= fuzzy[b] then return fuzzy[a] > fuzzy[b] end
         return a < b
     end)
     for k = #bed, #movers.reeds * REED_BED + 1, -1 do bed[k] = nil end
@@ -992,13 +1004,17 @@ local function plan_swamp(m, entities, rng)
         end
     end
 
-    local sizes = { 0, 0, 0 }
-    for _, i in ipairs(tiles) do sizes[zone(i)] = sizes[zone(i)] + 1 end
+    local sizes, crossed = { 0, 0, 0 }, 0   -- crossed: tiles the chance put in another zone than their depth alone would
+    for _, i in ipairs(tiles) do
+        local z, d = zone(i), depth[i] or 0
+        sizes[z] = sizes[z] + 1
+        if z ~= (d < t1 and 1 or d < t2 and 2 or 3) then crossed = crossed + 1 end
+    end
     local counts = {}
     for _, p in ipairs(SWAMP_THINGS) do counts[#counts + 1] = string.format("%d %s", #movers[p], p) end
     return moves, {
-        tiles = #tiles, sides = #wide, sizes = sizes, t1 = t1 / 2, t2 = t2 / 2, deepest = vals[#vals] / 2,
-        counts = table.concat(counts, ", "), groups = { nm, ns }, left = left, bare = bare, loose = loose, way = way_list,
+        tiles = #tiles, sides = #wide, sizes = sizes, crossed = crossed, t1 = t1 / 2, t2 = t2 / 2, deepest = vals[#vals] / 2,
+        counts = table.concat(counts, ", "), groups = { nm, ns }, ground = sw, left = left, bare = bare, loose = loose, way = way_list,
     }
 end
 
@@ -1516,6 +1532,7 @@ local function plan_wormholes(m, rng)
     end
     if ends == nil then return nil, why end
     for _, note in ipairs(m.notes) do log("%s", note) end
+    m.areas = ends
     local area_of = {}
     for a = 1, AREAS do
         for k = 1, 3 do area_of[ends[a][k]] = a end
@@ -1557,6 +1574,11 @@ local function plan_wormholes(m, rng)
         end
         pairs_[pair][side] = spot
         area_of[spot] = area_of[old]
+        for _, area in ipairs(ends) do
+            for k = 1, 3 do
+                if area[k] == old then area[k] = spot end
+            end
+        end
         take(m, spot, true)
         log("island wormhole: pair %s now leads to %s at %s", string.char(64 + pair), name, where(m, spot))
     end
@@ -1717,30 +1739,291 @@ local function plan_nests(m, entities, wormholes)
     return moves, stuck
 end
 
+local hooked = false     -- the save can be given other roads (the end of this file)
+local level_set = nil    -- the settings of the world being made, as the game has them after every mod's changes
+local new_roads = nil   -- the roads for the save, from the land pass of the world being generated
+-- The same as the save holds them, made when they are planned: so a failure shows before the rest of the world
+-- is planned around them, and nothing can fail when the save is written. (The game gives the land pass and the
+-- save the same width and height: map/forest_map.lua.)
+local new_saved = nil
+-- The spawners a world is short of TUMBLE, as records for the game's list: in the rooms the game puts them in, on
+-- bare land a tile from the water, off the roads and off the spots the wormholes and nests took. One by chance
+-- among the tiles TUMBLE_GAP from every spawner; when there is none, the tile farthest from them. Returns the
+-- records, how near the nearest of them stands to another spawner and how many had no tile that far; or nil and why.
+local function plan_tumbleweeds(m, entities, rng)
+    local w = m.w
+    local have = {}   -- where the spawners stand, in tiles and parts of a tile
+    for _, e in ipairs(entities["tumbleweedspawner"]) do
+        if type(e) == "table" and e.x and e.z then have[#have + 1] = { e.x / 4 + w / 2, e.z / 4 + m.h / 2 } end
+    end
+    local spots = {}
+    for i = 0, m.N - 1 do
+        if m.pass[i] and TUMBLE_ROOMS[m.room[i] or ""] and m.biome_names[m.biome[i]] == TUMBLE_TASK
+            and not m.taken[i] and not m.hard[i] and not m.road[i]
+            and square(m, i, 1, function(j) return m.pass[j] end) then spots[#spots + 1] = i end
+    end
+    if #spots == 0 then return nil, "no free tile in the desert rooms that have them" end
+    local far = TUMBLE_GAP ^ 2
+    local new, nearest, tight = {}, math.huge, 0
+    local function gap(e)   -- tiles from where e stands to the nearest spawner
+        local d = math.huge
+        for _, o in ipairs(have) do d = math.min(d, math.sqrt((o[1] - e.x / 4 - w / 2) ^ 2 + (o[2] - e.z / 4 - m.h / 2) ^ 2)) end
+        return d
+    end
+    while #have < TUMBLE do
+        local pool, best, bd = {}, nil, nil
+        for _, i in ipairs(spots) do
+            local x, y = i % w, math.floor(i / w)
+            local d = math.huge
+            for _, o in ipairs(have) do d = math.min(d, (o[1] - x) ^ 2 + (o[2] - y) ^ 2) end
+            if d >= far then pool[#pool + 1] = i end
+            if bd == nil or d > bd then best, bd = i, d end
+        end
+        if bd < 4 then break end   -- nothing left but tiles beside a spawner
+        if #pool == 0 then tight = tight + 1 end
+        -- Up to 1 unit off its tile's centre each way, as the game puts a room's things; on the centre itself
+        -- when that would bring it inside the gap.
+        local x, z = world_xz(m, #pool > 0 and pool[rng(#pool)] or best)
+        local e = { x = math.floor((x + rng() * 2 - 1) * 100) / 100, z = math.floor((z + rng() * 2 - 1) * 100) / 100 }
+        if gap(e) < TUMBLE_GAP then e = { x = x, z = z } end
+        nearest = math.min(nearest, gap(e))
+        new[#new + 1] = e
+        have[#have + 1] = { e.x / 4 + w / 2, e.z / 4 + m.h / 2 }
+    end
+    return new, nearest, tight
+end
+
+local function for_save(m, lines)
+    return ROADS.to_save({ width = m.w, height = m.h }, lines)
+end
+
+-- The first road plan. Returns the network, or nil when the game's roads stay.
+local function join_roads(m, root, entities, lines, rng)
+    if lines == nil then return nil end
+    if #lines == 0 then
+        log("roads: the game made none in this world, none are added")
+        return nil
+    end
+    local ok, g, s, new, saved = G.pcall(function()
+        m.style = ROADS.STYLES[STYLE]
+        if m.style == nil then return nil, "no road style " .. tostring(STYLE) end
+        local g, s = ROADS.plan(m, entities, root, lines, CLUTTER, rng, LANDMARKS)
+        local new = g and ROADS.lines(g)
+        return g, s, new, new and for_save(m, new)
+    end)
+    if not ok then
+        log("error in the road plan, the game's roads kept: %s", tostring(g))
+        return nil
+    elseif g == nil then
+        log("roads: the game's roads kept (%s)", tostring(s))
+        return nil
+    end
+    if s.shape then
+        log("roads: style %s: %s; %d pieces, %d tiles of road before, %d now", STYLE, s.shape, s.after, s.length_before, s.length)
+        mark_roads(m, new)
+        new_roads, new_saved = new, saved
+        return g
+    end
+    log("roads: %d pieces joined into %d with %d new stretches (%d tiles of new road); %d small loops cut, %d zigzags straightened, %d stubs dropped, %d loose ends joined",
+        s.before, s.after, s.joined, s.new, s.loops, s.bends, s.stubs, s.linked)
+    if s.after > 1 then log("roads: %d pieces stay apart: between them is no land but what the game keeps roads out of, or no room for a road", s.after) end
+    log("roads: led around %d things that stay, %d stretches left over them; spawn portal: %s; %d tiles of road before, %d after",
+        s.mended, s.left, s.portal or "-", s.length_before, s.length)
+    if (s.crossings or 0) > 0 then log("roads: %d of the new stretches cross ground the game keeps roads out of, to join pieces nothing else could", s.crossings) end
+    mark_roads(m, new)
+    new_roads, new_saved = new, saved
+    return g
+end
+
+-- The second: a road to each wormhole area.
+local function lead_roads(m, g, ends)
+    local ok, s, new, saved = G.pcall(function()
+        -- no lead through the rearranged swamp, nor over a camp the MacTusk meme added after the first road plan
+        local closed = {}
+        for i in pairs(m.swamp_ground or {}) do closed[i] = true end
+        for _, i in ipairs(m.new_camps or {}) do closed[i] = true end
+        local s, why = ROADS.plan_leads(m, g, m.areas, ends, closed)
+        if s == nil then return nil, why end
+        local new = ROADS.lines(g)
+        return s, new, for_save(m, new)
+    end)
+    if not ok then
+        log("error in the plan of the roads to the wormhole areas, none are added: %s", tostring(s))
+    elseif s == nil then
+        log("roads: none added to the wormhole areas (%s)", tostring(new))
+    else
+        log("roads: %d wormhole areas had a road near, a road led to %d more (%d tiles)%s; %d pieces, %d tiles in the end", s.had, s.led, s.new,
+            #s.missed > 0 and string.format(", none to area %s: no open ground to it%s", table.concat(s.missed, " and "), m.style.lead ~= true and " or too far" or "") or "", s.after, s.length)
+        mark_roads(m, new)
+        new_roads, new_saved = new, saved
+    end
+end
+
+-- Takes the plants and loose things off the roads' lines.
+local function clear_roads(m, entities)
+    local on = ROADS.tiles(m, new_roads, 0)
+    local w, h = m.w, m.h
+    local gone = {}
+    for prefab, list in pairs(entities) do
+        if CLUTTER[prefab] and type(list) == "table" then
+            for k, e in ipairs(list) do
+                if type(e) == "table" and e.x and e.z then
+                    local x, y = e.x / 4 + w / 2, e.z / 4 + h / 2
+                    local tx, ty = math.floor(x + 0.5), math.floor(y + 0.5)
+                    if on[ty * w + tx] and ROADS.removable(CLUTTER, prefab, e, x - tx, y - ty) then gone[#gone + 1] = { list, k } end
+                end
+            end
+        end
+    end
+    for k = #gone, 1, -1 do table.remove(gone[k][1], gone[k][2]) end   -- each list's from its end
+    log("roads: took %d plants and loose things off them", #gone)
+end
+
+-- MacTusk overpopulation: TUSK_TIMES - 1 new camps packed around every camp the game made, each on a
+-- free mainland tile of a room's own ground (not a set piece's) that can be walked to from the
+-- camp, 2 tiles off the water, with no wormhole marker on it or beside it, TUSK_APART from every
+-- other camp (one on an island too). Of such tiles the first kind that exists is used, one at
+-- random:
+--   1 to 3  TUSK_NEAR tiles from the camp, off the roads' strip, with on the 8 tiles around it
+--           nothing, then only plants and loose things, then anything the rooms put there
+--   4       the same distance, a tile off the road's line (a camp beside a road has little else)
+--   5       up to TUSK_WIDE tiles from the camp, off the roads' strip, only plants and loose things around
+-- A tile with anything but plants and loose things beside it may have no set piece's ground
+-- within 2 tiles: a set piece's things sit anywhere on their tiles.
+-- Returns the new camps' tiles and how many found no tile.
+local function plan_tusks(m, rng, markers)
+    local w = m.w
+    local camps, all, new, missing = {}, {}, {}, 0
+    for _, i in ipairs(m.at["walrus_camp"] or {}) do
+        all[#all + 1] = i
+        if m.pass[i] then camps[#camps + 1] = i end
+    end
+    if #camps == 0 then return nil, "no MacTusk camp on the mainland" end
+    if m.listed == nil then return nil, "the rooms could not be read" end   -- a set piece's ground can't be told
+    local marker = {}   -- the game's wormholes, which the entity index leaves out
+    for _, e in ipairs(type(markers) == "table" and markers or {}) do
+        marker[math.floor(e.z / 4 + m.h / 2 + 0.5) * w + math.floor(e.x / 4 + w / 2 + 0.5)] = true
+    end
+    local reach = TUSK_WIDE
+    for _, c in ipairs(camps) do
+        local near = walk(m, { c }, reach * 2)
+        local cx, cy = c % w, math.floor(c / w)
+        for _ = 2, TUSK_TIMES do
+            local lists = { {}, {}, {}, {}, {} }
+            for dy = -reach, reach do
+                for dx = -reach, reach do
+                    local x, y = cx + dx, cy + dy
+                    local d = dx * dx + dy * dy
+                    if x >= 1 and x < w - 1 and y >= 1 and y < m.h - 1 and d >= TUSK_NEAR[1] * TUSK_NEAR[1] and d <= reach * reach then
+                        local i = y * w + x
+                        local ok = near[i] ~= nil and (m.coast[i] or 0) >= 2 and not m.road_line[i] and not m.any[i] and m.listed[i]
+                        local around = 1
+                        for ey = -1, 1 do
+                            for ex = -1, 1 do
+                                local j = i + ey * w + ex
+                                ok = ok and not marker[j]
+                                if m.hard[j] then
+                                    around = 3
+                                elseif m.any[j] and around == 1 then
+                                    around = 2
+                                end
+                            end
+                        end
+                        if ok and around == 3 then
+                            -- bare ground off the rooms' lists is a set piece's: none within 2 tiles
+                            for ey = -2, 2 do
+                                for ex = -2, 2 do
+                                    local j = i + ey * w + ex
+                                    if x + ex >= 0 and x + ex < w and m.pass[j] and not m.listed[j] and not m.any[j] then ok = false end
+                                end
+                            end
+                        end
+                        for _, o in ipairs(all) do ok = ok and dist2(m, i, o) >= TUSK_APART * TUSK_APART end
+                        if ok then
+                            local kind
+                            if d <= TUSK_NEAR[2] * TUSK_NEAR[2] then
+                                kind = m.road[i] and 4 or around
+                            elseif not m.road[i] and around < 3 then
+                                kind = 5
+                            end
+                            if kind then lists[kind][#lists[kind] + 1] = i end
+                        end
+                    end
+                end
+            end
+            local list = {}
+            for k = 1, #lists do
+                if #lists[k] > 0 then list = lists[k]; break end
+            end
+            if #list > 0 then
+                local i = list[rng(#list)]
+                all[#all + 1] = i
+                new[#new + 1] = i
+            else
+                missing = missing + 1
+            end
+        end
+    end
+    return new, missing, #camps
+end
+
 local function land_pass(root, entities, width, height)
+    new_roads, new_saved = nil, nil
     if root.wormholeprefab ~= "wormhole" then return end   -- caves link tentacle pillars: nothing of theirs is touched
+    local seed = G.tonumber(G.rawget(G, "SEED")) or 1
+    if ROAD == "mix" and ROAD_STYLE == nil then
+        local roll = make_rng(seed + 49979687)() * 100
+        for _, kind in ipairs(ROAD_MIX) do
+            STYLE = kind[1]
+            roll = roll - kind[2]
+            if roll < 0 then break end
+        end
+        log("road kind for this world, by its seed: %s", STYLE)
+    end
     local markers = entities["wormhole_MARKER"]
     local do_wormholes = WORMHOLES and type(markers) == "table" and #markers >= 2
     local do_nests = NESTS and type(entities["moose_nesting_ground"]) == "table"
-    if not (do_wormholes or do_nests or SWAMP) then return end
+    local do_roads = ROAD and STYLE ~= "vanilla"
+    -- a world with no tumbleweed spawner has no desert for them or is set to have none: it gets none
+    local spawners = entities["tumbleweedspawner"]
+    local do_tumble = TUMBLE > 0 and hooked and type(spawners) == "table" and #spawners > 0 and #spawners < TUMBLE
+    if do_tumble then
+        -- The game thins or thickens the list for a world set to other than "default" after this pass runs
+        -- (map/forest_map.lua), so such a world is the game's to count.
+        local set = level_set and level_set.tumbleweed
+        if set ~= nil and set ~= "default" then
+            log("tumbleweed spawners: %d, left so: the world is set to \"%s\" tumbleweeds", #spawners, tostring(set))
+            do_tumble = false
+        end
+    end
+    if not (do_wormholes or do_nests or SWAMP or do_roads or do_tumble or TUSKS > 0) then return end
 
     local t0 = G.os and G.os.clock and G.os.clock() or nil
     local m = read_map(entities, width, height)
     m.ROAD = G.WORLD_TILES.ROAD
     m.taken, m.cleared, m.banned, m.notes = {}, {}, {}, {}
+    m.road_time = 0
+    local function timed(fn, ...)   -- adds a road step's time to m.road_time
+        local from = t0 and G.os.clock()
+        local result = fn(...)
+        if t0 then m.road_time = m.road_time + G.os.clock() - from end
+        return result
+    end
     if m.main == 0 then return end
-    read_roads(m)
+    local lines = read_roads(m)
     read_biomes(m, root)
-    log("options: wormhole_areas=%s island_wormhole=%s spread_nests=%s swamp_zones=%s; %d road points, %s", tostring(WORMHOLES), tostring(ISLAND), tostring(NESTS), tostring(SWAMP), m.road_points, m.biome_note)
-    local seed = G.tonumber(G.rawget(G, "SEED")) or 1
+    log("options: wormhole_areas=%s island_wormhole=%s spread_nests=%s swamp_zones=%s tusk_overpopulation=%s tumbleweed_min=%s roads=%s; %d road points, %s", tostring(WORMHOLES), tostring(ISLAND), tostring(NESTS), tostring(SWAMP), tostring(TUSKS), tostring(TUMBLE), ROAD and STYLE or "false", m.road_points, m.biome_note)
 
-    -- The swamp first: the rest is planned around where its dangers end up.
+    -- The roads first, then the swamp, whose things keep off them and whose way through follows
+    -- them; the rest is planned around where its dangers end up.
+    local network
+    if do_roads and hooked then network = timed(join_roads, m, root, entities, lines, make_rng(seed + 15485863)) end
     if SWAMP and not m.roads_read then
         log("swamp: left as the game made it (its roads could not be read)")
     elseif SWAMP then
         local rng = make_rng(seed + 104729)
         -- the plan, every new position and every line for the log, before a record changes
-        local ok, moves, info, lines = G.pcall(function()
+        local ok, moves, info, said = G.pcall(function()
             local moves, info = plan_swamp(m, entities, rng)
             if moves == nil then return nil, info end
             for _, mv in ipairs(moves) do
@@ -1750,10 +2033,10 @@ local function land_pass(root, entities, width, height)
                 mv[4] = math.floor((z + rng() * 2 - 1) * 100) / 100
             end
             local lines = {
-                string.format("swamp: %d tiles, %s; edge zone %d tiles (to %.1f tiles deep), middle zone %d (to %.1f), centre %d (to %.1f)",
+                string.format("swamp: %d tiles, %s; edge zone %d tiles (to %.1f tiles deep), middle zone %d (to %.1f), centre %d (to %.1f); %d tiles across a zone's line by chance",
                     info.tiles, info.sides >= 2 and string.format("a way through between %d sides", info.sides)
                         or info.sides == 1 and "a dead end with one side to the land" or "no way in from the land",
-                    info.sizes[1], info.t1, info.sizes[2], info.t2, info.sizes[3], info.deepest),
+                    info.sizes[1], info.t1, info.sizes[2], info.t2, info.sizes[3], info.deepest, info.crossed),
                 string.format("swamp: rearranged %d things (%s; %d merm groups, %d spider groups); %d in or beside set pieces left alone",
                     #moves, info.counts, info.groups[1], info.groups[2], info.left),
             }
@@ -1774,7 +2057,8 @@ local function land_pass(root, entities, width, height)
             end
             local indexed, err = G.pcall(index_entities, m, entities)
             if indexed then
-                for _, l in ipairs(lines) do log("%s", l) end
+                for _, l in ipairs(said) do log("%s", l) end
+                m.swamp_ground = info.ground   -- arranged round its roads: no new one goes through it
             else
                 for _, mv in ipairs(moves) do mv[1].x, mv[1].z = mv[5], mv[6] end
                 m.hard, m.any, m.at = hard, any, at
@@ -1784,6 +2068,36 @@ local function land_pass(root, entities, width, height)
             log("swamp: left as the game made it (%s)", tostring(info))
         else
             log("error in the swamp plan, the swamp is left as the game made it: %s", tostring(moves))
+        end
+    end
+
+    -- The meme world of MacTusk camps, before the rest: wormholes and nests then keep their
+    -- distance from the new camps as from any camp.
+    if not (TUSKS >= 100 or (TUSKS > 0 and make_rng(seed + 15485863)() < TUSK_CHANCE)) then
+        -- not this world
+    elseif not m.roads_read then
+        log("MacTusk overpopulation: the game's camps kept (the roads could not be read)")
+    else
+        local ok, new, missing, were = G.pcall(plan_tusks, m, make_rng(seed + 32452843), markers)
+        if ok and new ~= nil then
+            local list = entities["walrus_camp"]
+            local n0 = #list
+            for _, i in ipairs(new) do
+                local x, z = world_xz(m, i)
+                list[#list + 1] = { x = x, z = z }
+            end
+            local indexed, err = G.pcall(index_entities, m, entities)
+            if indexed then
+                m.new_camps = new
+                log("MacTusk overpopulation: %d camps became %d (%d found no place)", were, were + #new, missing)
+            else
+                for k = #list, n0 + 1, -1 do list[k] = nil end   -- the index is as it was: it is swapped in whole
+                log("error after the MacTusk plan, the game's camps kept: %s", tostring(err))
+            end
+        elseif ok then
+            log("MacTusk overpopulation: the game's camps kept (%s)", tostring(missing))
+        else
+            log("error in the MacTusk plan, the game's camps kept: %s", tostring(new))
         end
     end
 
@@ -1836,6 +2150,8 @@ local function land_pass(root, entities, width, height)
         end
     end
 
+    if network ~= nil and m.style.lead and pairs_ ~= nil then timed(lead_roads, m, network, ends) end
+
     if do_nests then
         local before = #m.cleared
         local ok, moves, stuck = G.pcall(plan_nests, m, entities, ends)
@@ -1854,9 +2170,54 @@ local function land_pass(root, entities, width, height)
         end
     end
 
+    if do_tumble then
+        local rng_t = make_rng(seed + 32452843)
+        local ok, new, near, tight = G.pcall(plan_tumbleweeds, m, entities, rng_t)
+        if ok and new ~= nil then
+            local before = #spawners
+            for _, e in ipairs(new) do spawners[#spawners + 1] = e end
+            log("tumbleweed spawners: the game placed %d, %d added in the Dragonfly's desert to make %d%s%s", before, #new, #spawners,
+                #new > 0 and string.format(", the nearest %.1f tiles from another", near) or "",
+                tight > 0 and string.format(" (%d of them with no tile %d from every other)", tight, TUMBLE_GAP) or "")
+            if #spawners < TUMBLE then log("tumbleweed spawners: no room for more than %d", #spawners) end
+        elseif ok then
+            log("tumbleweed spawners: %d, none added (%s)", #spawners, tostring(near))
+        else
+            log("error in the tumbleweed plan, the game's %d spawners stay as they are: %s", #spawners, tostring(new))
+        end
+    end
+
     local removed = clear_spots(m, entities, m.cleared)
     if removed > 0 then log("cleared %d plants and loose things from %d spots", removed, #m.cleared) end
-    if t0 then log("land pass took %.1f s", G.os.clock() - t0) end
+    if network ~= nil and m.style.clear then timed(clear_roads, m, entities) end
+    if t0 then log("land pass took %.1f s%s", G.os.clock() - t0, m.road_time > 0 and string.format(", the roads %.2f s of it", m.road_time) or "") end
+end
+
+-- The game fills in save.map.roads from its own list as the last thing Generate does, so the new
+-- roads go in after it. Generate also runs for the caves, and again when a world is thrown away:
+-- each run starts with no roads planned, and a run that plans none keeps the game's.
+if (ROAD and STYLE ~= "vanilla") or TUMBLE > 0 then
+    local found, forest_map = G.pcall(G.require, "map/forest_map")
+    if found and type(forest_map) == "table" and type(forest_map.Generate) == "function" then
+        hooked = true
+        local vanilla_generate = forest_map.Generate
+        local function finish(save, ...)
+            if new_saved ~= nil and type(save) == "table" and type(save.map) == "table" then
+                save.map.roads = new_saved
+                log("roads: %d roads saved in place of the game's", #new_saved)
+            end
+            new_roads, new_saved, level_set = nil, nil, nil
+            return save, ...
+        end
+        forest_map.Generate = function(...)   -- prefab, map_width, map_height, tasks, level, level_type
+            new_roads, new_saved = nil, nil
+            local level = G.select(5, ...)
+            level_set = type(level) == "table" and type(level.overrides) == "table" and level.overrides or nil
+            return finish(vanilla_generate(...))
+        end
+    else
+        log("roads and tumbleweed spawners as the game makes them: the game's world generation was not found")
+    end
 end
 
 local vanilla_swap = Graph.SwapOutWormholeMarkers
