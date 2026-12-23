@@ -35,6 +35,7 @@ ROADS.STYLES = {
 }
 
 local LOOP_AREA = 200      -- tiles: a loop round less land than this is cut
+local LOOP_THIN = 2.5      -- and one with less land than this per tile of its road: two roads side by side
 local LOOP_LONG = 170       -- tiles: no loop round so little land is looked for beyond this length
 local BEND_RATIO = 2.4     -- a run of road this many times longer than the straight line between its ends is a zigzag
 local BEND_SPAN = 6        -- stretches in such a run, at most
@@ -366,8 +367,8 @@ local function ground(m, entities, root, clutter, rng)
             for y = max(0, floor(y0)), min(h - 1, math.ceil(y1)) do
                 for x = max(0, floor(x0)), min(w - 1, math.ceil(x1)) do
                     local i = y * w + x
-                    if m.pass[i] and not (m.listed and m.listed[i]) and not poison[i] and (inside(x, y) or inside(x - 0.7, y)
-                        or inside(x + 0.7, y) or inside(x, y - 0.7) or inside(x, y + 0.7)) then poison[i] = true end
+                    if m.pass[i] and not (m.listed and m.listed[i]) and not poison[i] and (inside(x, y) or inside(x - 0.4, y)
+                        or inside(x + 0.4, y) or inside(x, y - 0.4) or inside(x, y + 0.4)) then poison[i] = true end
                 end
             end
         end
@@ -635,7 +636,7 @@ end
 -- tidy and mend
 ---------------------------------------------------------------------------
 
--- cuts every loop round less than LOOP_AREA of land: the longest run of road in it goes
+-- cuts every loop round less than LOOP_AREA of land, or thinner than LOOP_THIN: the longest run of road in it goes
 local function cut_loops(g)
     local cut, k = 0, 1
     live(g)
@@ -649,7 +650,7 @@ local function cut_loops(g)
                 local p, q = g.V[way[j]], g.V[way[j % #way + 1]]
                 area = area + p.x * q.y - q.x * p.y
             end
-            if abs(area) / 2 < LOOP_AREA then
+            if abs(area) / 2 < max(LOOP_AREA, (len + dist(g, e.a, e.b)) * LOOP_THIN) then
                 -- the loop's runs: between points where another road joins
                 local n, joints = #way, {}
                 for j = 1, n do
