@@ -1755,10 +1755,13 @@ local function plan_tumbleweeds(m, entities, rng)
             and square(m, i, 1, function(j) return m.pass[j] end) then spots[#spots + 1] = i end
     end
     if #spots == 0 then return nil, "no free tile in the desert rooms that have them" end
-    -- A new one stands up to 1 unit off its tile's centre each way, as the game puts a room's things: 0.36 tiles
-    -- at the most. The gap is kept from where it will stand, so a tile's centre is half a tile further.
-    local far = (TUMBLE_GAP + 0.5) ^ 2
+    local far = TUMBLE_GAP ^ 2
     local new, nearest, tight = {}, math.huge, 0
+    local function gap(e)   -- tiles from where e stands to the nearest spawner
+        local d = math.huge
+        for _, o in ipairs(have) do d = math.min(d, math.sqrt((o[1] - e.x / 4 - w / 2) ^ 2 + (o[2] - e.z / 4 - m.h / 2) ^ 2)) end
+        return d
+    end
     while #have < TUMBLE do
         local pool, best, bd = {}, nil, nil
         for _, i in ipairs(spots) do
@@ -1770,12 +1773,14 @@ local function plan_tumbleweeds(m, entities, rng)
         end
         if bd < 4 then break end   -- nothing left but tiles beside a spawner
         if #pool == 0 then tight = tight + 1 end
+        -- Up to 1 unit off its tile's centre each way, as the game puts a room's things; on the centre itself
+        -- when that would bring it inside the gap.
         local x, z = world_xz(m, #pool > 0 and pool[rng(#pool)] or best)
         local e = { x = math.floor((x + rng() * 2 - 1) * 100) / 100, z = math.floor((z + rng() * 2 - 1) * 100) / 100 }
-        local at = { e.x / 4 + w / 2, e.z / 4 + m.h / 2 }
-        for _, o in ipairs(have) do nearest = math.min(nearest, math.sqrt((o[1] - at[1]) ^ 2 + (o[2] - at[2]) ^ 2)) end
+        if gap(e) < TUMBLE_GAP then e = { x = x, z = z } end
+        nearest = math.min(nearest, gap(e))
         new[#new + 1] = e
-        have[#have + 1] = at
+        have[#have + 1] = { e.x / 4 + w / 2, e.z / 4 + m.h / 2 }
     end
     return new, nearest, tight
 end

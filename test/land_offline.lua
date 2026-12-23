@@ -1388,14 +1388,17 @@ do
             for dx = -1, 1 do dry = dry and is_land(tiles[(y + dy) * w + x + dx]) end
         end
         check(dry, "tumbleweed spawner added at %d,%d beside the water", x, y)
-        for j = 1, k - 1 do   -- from where they stand, not from their tiles' centres
-            nearest = math.min(nearest, math.sqrt((now[j].x - now[k].x) ^ 2 + (now[j].z - now[k].z) ^ 2) / 4)
+        local own = math.huge   -- from where they stand, not from their tiles' centres
+        for j = 1, k - 1 do
+            own = math.min(own, math.sqrt((now[j].x - now[k].x) ^ 2 + (now[j].z - now[k].z) ^ 2) / 4)
         end
+        nearest = math.min(nearest, own)
+        -- one inside the 12 tiles had no tile that far, and then stands on its tile's centre, not nearer still
+        check(own >= 12 or (tight and (now[k].x / 4 + w / 2) % 1 == 0 and (now[k].z / 4 + h / 2) % 1 == 0),
+            "tumbleweed spawner added at %.2f,%.2f, %.2f tiles from another: off its tile's centre, or the pass did not say it had no room", now[k].x, now[k].z, own)
     end
     if added > 0 then
         check(math.abs(nearest - (tonumber(said_near) or -1)) < 0.06, "the nearest added tumbleweed spawner is %.2f tiles from another, the pass said %s", nearest, tostring(said_near))
-        -- nearer than 12 only where the pass said no tile was that far from the others
-        check(nearest >= 12 or tight, "an added tumbleweed spawner stands %.2f tiles from another", nearest)
     end
     print(string.format("TUMBLE the game placed %d, now %d (the option asks for %d)%s", #tumble_before, #now, want,
         added > 0 and string.format("; the nearest added one %.1f tiles from another", nearest) or ""))
