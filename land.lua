@@ -1966,8 +1966,13 @@ if ROAD and STYLE ~= "vanilla" then
         local vanilla_generate = forest_map.Generate
         local function finish(save, ...)
             if new_roads ~= nil and type(save) == "table" and type(save.map) == "table" then
-                save.map.roads = ROADS.to_save(save.map, new_roads)
-                log("roads: %d roads saved in place of the game's", #save.map.roads)
+                local ok, roads = G.pcall(ROADS.to_save, save.map, new_roads)
+                if ok then
+                    save.map.roads = roads
+                    log("roads: %d roads saved in place of the game's", #roads)
+                else
+                    log("error writing the roads, the game's roads kept: %s", tostring(roads))
+                end
             end
             new_roads = nil
             return save, ...

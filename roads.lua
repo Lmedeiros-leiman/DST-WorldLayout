@@ -1451,11 +1451,11 @@ function ROADS.plan(m, entities, root, lines, clutter, rng, landmarks)
         touch(m, g)
         cross(g)
         cut_loops(g)
-        -- the portal's branch can go with a loop
-        local portal = ((m.at["multiplayer_portal"] or m.at["spawnpoint_master"] or {}))[1]
-        if road_near(raster(m, g), m.w, portal, PORTAL_NEAR) == huge then
-            join(m, g, mark_goals(m, { { "multiplayer_portal", "spawnpoint_master" } }, portal))
-        end
+    end
+    -- the portal's branch can go with a loop
+    local portal = ((m.at["multiplayer_portal"] or m.at["spawnpoint_master"] or {}))[1]
+    if (style.join or style.shape) and portal ~= nil and road_near(raster(m, g), m.w, portal, PORTAL_NEAR) == huge then
+        join(m, g, mark_goals(m, { { "multiplayer_portal", "spawnpoint_master" } }, portal))
     end
     _, s.after = pieces(g)
     s.length = total(g)
