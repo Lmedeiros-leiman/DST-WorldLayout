@@ -381,34 +381,25 @@ Going back to the game's roads happens before anything else is placed. The one l
 
 Asked for on 2026-12-23: a world picks one of three kinds of roads, "joined where the road kinda goes everywhere", "a sparse with disconnected self contained rings", and the game's own roads as the odd one. The option `roads` is `mix` by default: `ROAD_MIX` in `land.lua` holds the three, and the world's seed picks one with equal chances. `ROAD_STYLE` still overrides it.
 
-`rings` (`draw_rings` in `roads.lua`):
+`rings` (`draw_rings` and `draw_loop` in `roads.lua`). The first build drew circles of 10 to 22 tiles round landmarks. The owner's answer: "the ideia was for the ring to go around the entire biome, not just a part of it, also the ring would kinda not be specifically ring shapped, just a looping road that ends on its beggining." So:
 
-- The first ring has the tile beside the spawn portal as one of its points, its middle on the side with the most land. When that has no way out, any ring that comes within 6 tiles of the portal. When none fits, the world has no ring there and the log says so: a road led to the portal would join the rings to something.
-- Then one round the Pig King, then round the landmark farthest from the rings so far, then round open ground at least 6 tiles from the coast.
-- Sizes 22, 17, 13 and 10 tiles from middle to road, starting at one of the first three by the seed and going down until one fits. 4 to 6 rings by the seed, fewer when the land runs out.
-- Each ring is drawn alone and keeps 8 tiles off the others. One whose inside is under 240 tiles is not drawn: a ring squeezed between things came out thinner than the 200 tiles the loop check counts as a loop.
-- The steps that cross, mend and cut loops in the other styles are skipped, and no road is led to the wormhole areas.
+- Every mainland tile gets its depth in its biome (`m.biome`, the game's tasks): 1 on the biome's edge, counted over 8 neighbours.
+- A biome's core is the biggest piece of its tiles at depth 6 or more, widened by 2 tiles back to depth 4. The widening drops arms too thin for a road to go in and come back out.
+- The core's outline is walked in order (Moore's neighbour tracing) and a point is put on it every 8 tiles or so, moved up to 3 tiles to open ground. The road goes from point to point with the same way-finding as the other styles, kept inside the biome. A point that cannot be reached is left out; two in a row and the biome gets no loop. Three starting places along the outline are tried.
+- 3 to 5 loops by the seed: the portal's biome first, the Pig King's next, then the biome whose middle is farthest from the loops so far. Loops keep 6 tiles apart and hold at least 240 tiles.
+- The steps that cross, mend and cut loops in the other styles are skipped, and no road is led to the portal or the wormhole areas.
 
 A third kind was tried and dropped: `tidied`, the game's roads with loops cut and zigzags straightened but nothing joined. In 9 of 42 worlds the tidying took away the stretch nearest the portal (4 to 13 tiles became 16 to 40), so it needed a new road to the portal, and the game's own roads were asked for instead.
 
 Tests, 42 saved worlds:
 
-- `style=rings`: 41 pass. Rings per world: 4 in 20, 5 in 17, 6 in 5. Road length 323 to 745 tiles, median 467 (the game's: 1294). 3 worlds have no ring by the portal. The one failure is the Uncompromising Mode world where `ring` also fails: a ring clips 4 tiles of a Moon Island room on the mainland.
+- `style=rings`: 42 pass. Loops per world: 3 in 13, 4 in 14, 5 in 15. Road length 492 to 1314 tiles, median 863 (the game's: 1294).
+- The portal has a road within 6 tiles in 3 worlds. The median is 30 tiles, the most 81: the portal's biome is often too small for a loop, or the portal stands in its middle.
 - `roads=mix` with the save's seed and with `seed=5`: 84 of 84 pass. Defaults of the test (joined): 42 of 42.
-- The road step takes 0.3 to 0.6 s of a 5 to 7 s land pass (8 runs at once).
-- The test checks for rings: every road closed, as many pieces as roads, no two within 5 tiles, as many loops of 200 tiles or more as roads, and a road within 6.75 tiles of the portal unless the pass said there is none.
-
-### Test results
-
-- `joined` on 42 saved worlds, before and after: pieces 8 to 2 (8 worlds with 1, 18 with 2, 10 with 3, 6 with 4); the biggest piece holds 36% of the road before and 90% after; ends that join nothing 73% (1044 of 1422) to 53% (658 of 1238); loops round 15 to 200 tiles 189 to 5; roads more than three times longer than the straight line 26% to 2%; portal within 10 tiles of a road in 83% of worlds to all. 165 of 168 wormhole areas have a road within 8.75 tiles; the other 3 have no open ground to them. No world kept the game's roads. 60% of the game's road is kept within half a tile.
-- Things on the lines that are neither plants, animals nor spawn marks went from several hundred to about 25. In 28 of 42 worlds 1 to 4 stretches of the game's roads still run over such a thing.
-- Eight option sets on the 42 saves, 336 runs: 334 pass. One (`seed=3`) has two roads that nearly touch and shut in a strip of 19 tiles. One (`seed=7`) has 38 of 41 swamp reeds near a tentacle where the check asks 95%.
-- `spine` and `sparse` pass on all 42. `ring` passes on 37: one world has no room for a ring and keeps the game's roads, two have a sliver between two roads, one clips a single tile of an island room, and one has a swamp whose spider dens could not be grouped.
-- Time on the x86 test machine, no other load: 0.4 to 0.7 s of a 3 to 4 s land pass for `joined`, 0.7 to 1.2 s for `spine`, 0.2 to 0.3 s for `sparse`, 2.4 to 4 s for `ring`, which tries many circles.
-- Planted faults (23, on 8 saves each, one of them on 42): 22 are caught. Not caught: letting a lead run through the rearranged swamp, because no lead on the 42 saves wants to.
-- Local dedicated server, build 768999, own cluster: two medium worlds, one small, one with the live settings and Uncompromising Mode. No Lua error, no error line, and roads planned on all 7 attempts of those four worlds. An earlier run of the Uncompromising Mode world was stopped by the 240 s limit on its fifth attempt while the machine was busy. The game had thrown away the four before it for a missing `riceplantspawnerlarge`, which that mod set also does without this option.
-
-Not tested yet: how the roads look in a client, walking them, the ARM server's time.
+- The road step takes 0.8 to 1.5 s of a 5 to 9 s land pass (6 runs at once).
+- The test checks for rings: every road closed, as many pieces as roads, no two within 5 tiles, as many loops of 200 tiles or more as roads, every road inside one biome, and what the pass says about the portal.
+- Planted fault, 8 saves: loops allowed out of their biome and onto its edge. Caught on all 8.
+- Local dedicated server, build 768999, `roads = "rings"`: one world, 3 closed roads in the save, no Lua error, and the offline test passes on its save.
 
 ## Plan: reject bad layouts
 

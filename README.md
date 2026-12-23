@@ -55,7 +55,7 @@ A Don't Starve Together server mod, named "Good World Gen tweaks" in game. Playe
 - The swamp, the wormholes and the goose nests are planned after the roads and keep their distances from them.
 - When the plan fails, the world keeps the game's roads and the log says why.
 
-*Rings.* None of the game's roads are kept. The world gets 4 to 6 closed loops of wide road, 10 to 22 tiles across from middle to road, that join nothing and stay at least 8 tiles from each other. The first passes by the spawn portal, one goes round the Pig King, and the others go round the landmarks farthest from the rings already drawn, then round open ground. A ring keeps off the same ground as a joined road and holds at least 240 tiles of land. A portal on a strip of land too thin for a ring gets none. No road is led to the wormhole areas.
+*Rings.* None of the game's roads are kept. The world gets 3 to 5 closed loops of wide road that join nothing, each along the edge of one biome, about 4 tiles inside it, in whatever shape the biome has. The spawn portal's biome is tried first, then the Pig King's, then the biome farthest from the loops already drawn. A loop stays inside its biome, keeps off the same ground as a joined road, and stays at least 6 tiles from the other loops. A biome too small or too thin for a loop gets none, and so does one the game keeps roads out of. No road is led to the spawn portal or to the wormhole areas, so in most worlds the portal has no road beside it.
 
 *The game's own.* Nothing about the roads is changed.
 

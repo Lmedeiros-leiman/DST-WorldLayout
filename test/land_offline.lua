@@ -1146,6 +1146,13 @@ do
             for k, r in ipairs(roads) do
                 local n = #r[2]
                 check(r[2][1] == r[2][n] and r[3][1] == r[3][n], "style rings: road %d is not closed", k)
+                -- a loop keeps to one biome (the part of a room's name before the first colon)
+                local tasks, kinds = {}, 0
+                samples(r, function(x, y)
+                    local task = room_of[tile(x, y)] and tostring(room_of[tile(x, y)]):match("^([^:]*)")
+                    if task and not tasks[task] then tasks[task] = true; kinds = kinds + 1 end
+                end)
+                check(kinds == 1, "style rings: road %d runs through %d biomes", k, kinds)
                 samples(r, function(x, y)
                     local i = tile(x, y)
                     for dy = -5, 5 do

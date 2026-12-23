@@ -32,7 +32,7 @@ ROADS.STYLES = {
     ring = { shape = "ring", branch = 90, lead = 40, clear = true },
     -- none of the game's roads: the portal, the Pig King and the landmarks nearest to them
     sparse = { shape = "sparse", clear = true },
-    -- none of the game's roads: a few closed loops that touch nothing, one of them past the spawn portal when it has room
+    -- none of the game's roads: a few closed loops that touch nothing, each along the edge of one biome
     rings = { shape = "rings", clear = true },
 }
 
@@ -54,10 +54,11 @@ local SPARSE_MARKS = 3     -- landmarks the sparse style goes to besides the por
 local RING_R = { 60, 50, 42, 34, 27, 21 }   -- tiles from the middle to the ring, the first that fits
 local RING_LEGS = 10       -- points the ring is drawn through
 local RING_LONG = 2.6      -- a leg of the ring may be this many times the straight line
-local RINGS_R = { 22, 17, 13, 10 }   -- tiles from the middle of one of the separate rings to its road
-local RINGS_MOST = { 4, 6 }   -- of them in a world, at most: between these
-local RINGS_GAP = 8        -- tiles between two of them, at least
-local RINGS_LAND = 240     -- tiles of land inside one, at least: a ring squeezed thinner is not drawn
+local RINGS_IN = 4         -- tiles from a biome's edge to the road that loops round it
+local RINGS_STEP = 8       -- tiles between two points such a loop is drawn through, about
+local RINGS_MOST = { 3, 5 }   -- loops in a world, at most: between these
+local RINGS_GAP = 6        -- tiles between two of them, at least
+local RINGS_LAND = 240     -- tiles of land inside one, at least
 local AREA_NEAR = 8        -- tiles from a road to the nearest wormhole of an area
 local WORM_KEEP = 3        -- tiles around a wormhole a new road keeps off (the wormhole rule asks for 2)
 local JOIN_ELSEWHERE = 14  -- tiles longer a way may be to start from a road's loose end and not from its middle
@@ -1256,36 +1257,31 @@ local function only_piece(g, v)
 end
 
 -- a closed road round tile c at about r tiles, or nil. Every leg goes over ground no other leg took.
--- shut: tiles it keeps off. legs: points it is drawn through. through: a tile its last point is, r from c.
-local function draw_ring(m, cx, cy, r, open, shut, legs, through)
+local function draw_ring(m, c, r, open)
     local w = m.w
     local g = { V = {}, E = {}, w = m.w, h = m.h }
     local pts = {}
-    legs = legs or RING_LEGS
-    local turn = through and math.atan2(floor(through / w) - cy, through % w - cx) or 0
-    for k = 1, legs do
-        local a = turn + 2 * math.pi * k / legs
-        local x, y = floor(cx + r * math.cos(a) + 0.5), floor(cy + r * math.sin(a) + 0.5)
+    for k = 1, RING_LEGS do
+        local a = 2 * math.pi * k / RING_LEGS
+        local x, y = floor(c % w + r * math.cos(a) + 0.5), floor(floor(c / w) + r * math.sin(a) + 0.5)
         local best, bd
         local R = floor(r / 3)
         for dy = -R, R do
             for dx = -R, R do
                 local nx, ny = x + dx, y + dy
-                local i = ny * w + nx
-                local s = nx >= 0 and nx < w and open[i] and not (shut and shut[i])
+                local s = nx >= 0 and nx < w and open[ny * w + nx]
                 local d = dx * dx + dy * dy
-                if s and m.coast[i] >= 3 and (bd == nil or d < bd) then best, bd = i, d end
+                if s and m.coast[ny * w + nx] >= 3 and (bd == nil or d < bd) then best, bd = ny * w + nx, d end
             end
         end
-        if k == legs and through then best = through end
         if best == nil then return nil end
         pts[k] = vertex(g, best % w, floor(best / w))
     end
-    for k = 1, legs do
-        local a, b = pts[k], pts[k % legs + 1]
+    for k = 1, RING_LEGS do
+        local a, b = pts[k], pts[k % RING_LEGS + 1]
         local on = raster(m, g)
         if dist(g, a, b) < 3 then return nil end
-        local way = detour(m, g, a, b, on, max(dist(g, a, b), 2 * r * math.sin(math.pi / legs)) * RING_LONG, shut, floor(r / 2))
+        local way = detour(m, g, a, b, on, max(dist(g, a, b), 2 * r * math.sin(math.pi / RING_LEGS)) * RING_LONG, nil, floor(r / 2))
         if way == nil then return nil end
         lay(g, a, b, way, 3)
     end
@@ -1306,103 +1302,173 @@ local function inside(ring)
     return abs(sum) / 2 - len / 2
 end
 
--- A few closed roads, each on its own: the first past the spawn portal, one round the Pig King, the others
--- round the landmarks farthest from the rings there are, then round open ground. Returns the network and
--- how many, or nil.
-local function draw_rings(m, open, first, portal, landmarks, rng)
+-- The outline of a set of tiles in one piece, in order round it (Moore's neighbour tracing), or nil.
+local OX, OY = { 1, 1, 0, -1, -1, -1, 0, 1 }, { 0, 1, 1, 1, 0, -1, -1, -1 }
+local function outline(set, w, start)
+    local out = { start }
+    local cur, from = start, 4   -- start is the first tile of the first row: nothing before it
+    for _ = 1, 20000 do
+        local found
+        for n = 1, 8 do
+            local k = (from + n) % 8
+            if set[cur + OY[k + 1] * w + OX[k + 1]] then found = k; break end
+        end
+        if found == nil then return nil end
+        cur = cur + OY[found + 1] * w + OX[found + 1]
+        from = (found % 2 == 0) and (found + 6) % 8 or (found + 5) % 8
+        if cur == start then return out end
+        out[#out + 1] = cur
+    end
+end
+
+-- A closed road along the edge of one biome, RINGS_IN tiles inside it. core: the tiles of the biome that deep,
+-- without its thin arms. mine: all its tiles. turn: where along the outline the first point goes. Or nil.
+local function draw_loop(m, core, mine, depth, open, shut, turn)
     local w = m.w
+    local start
+    for i in pairs(core) do
+        if start == nil or i < start then start = i end
+    end
+    local line = start and outline(core, w, start)
+    if line == nil or #line < 40 then return nil end
+    -- the road keeps to its biome and off the other loops
+    local off = G.setmetatable({}, { __index = function(_, i) return not mine[i] or shut[i] or false end })
     local g = { V = {}, E = {}, w = m.w, h = m.h }
-    local shut, rings = {}, {}
-    local function take(ring, x, y, r)
-        local at = {}
-        for _, p in ipairs(ring.V) do at[#at + 1] = vertex(g, p.x, p.y) end
-        for _, e in ipairs(ring.E) do connect(g, at[e.a], at[e.b], 3, true) end
-        for i in pairs(raster(m, ring)) do
-            for dy = -RINGS_GAP, RINGS_GAP do
-                for dx = -RINGS_GAP, RINGS_GAP do shut[i + dy * w + dx] = true end
+    local n = max(6, floor(#line / RINGS_STEP + 0.5))
+    local pts = {}
+    for k = 0, n - 1 do
+        local at = line[(floor(turn + k * #line / n)) % #line + 1]
+        local x, y = at % w, floor(at / w)
+        local best, bd
+        for dy = -3, 3 do
+            for dx = -3, 3 do
+                local i = (y + dy) * w + x + dx
+                local d = dx * dx + dy * dy
+                if open[i] and mine[i] and not shut[i] and (depth[i] or 0) >= 3 and (bd == nil or d < bd) then best, bd = i, d end
             end
         end
-        rings[#rings + 1] = { x, y, r }
+        if best ~= nil then pts[#pts + 1] = vertex(g, best % w, floor(best / w)) end
     end
-    -- room for a ring of r tiles round x,y: off the other rings
-    local function room(x, y, r)
-        local near = huge
-        for _, o in ipairs(rings) do
-            near = min(near, sqrt((o[1] - x) ^ 2 + (o[2] - y) ^ 2) - o[3] - r)
-        end
-        return near >= RINGS_GAP + 2, near
-    end
-    local function sizes()
-        local from = rng and floor(rng() * (#RINGS_R - 1)) + 1 or 1
-        local out = {}
-        for k = from, #RINGS_R do out[#out + 1] = RINGS_R[k] end
-        return out
-    end
-    -- past the portal: its middle on the side with the most land round it
-    do
-        local px, py = first % w, floor(first / w)
-        local done = false
-        for _, r in ipairs(sizes()) do
-            local sides = {}
-            for k = 0, 11 do
-                local a = 2 * math.pi * k / 12
-                local x, y = floor(px + r * math.cos(a) + 0.5), floor(py + r * math.sin(a) + 0.5)
-                local i = y * w + x
-                if x >= 0 and x < w and y >= 0 and y < m.h and m.pass[i] then sides[#sides + 1] = { x, y, m.coast[i], k } end
+    if #pts < max(5, n * 0.7) then return nil end
+    -- from point to point; one that can't be reached is left out, two in a row are not
+    local first, last, k = pts[1], pts[1], 2
+    while k <= #pts + 1 do
+        local laid
+        for skip = 0, 1 do
+            local to = k + skip <= #pts and pts[k + skip] or first
+            local d = dist(g, last, to)
+            local way = d >= 3 and detour(m, g, last, to, raster(m, g), max(d, RINGS_STEP) * RING_LONG, off, 6)
+            if way then
+                lay(g, last, to, way, 3)
+                last, k, laid = to, k + skip + 1, true
+                break
             end
-            table.sort(sides, function(a, b)
-                if a[3] ~= b[3] then return a[3] > b[3] end
-                return a[4] < b[4]
-            end)
-            for k = 1, #sides do
-                local ring = draw_ring(m, sides[k][1], sides[k][2], r, open, nil, max(6, floor(r * 0.55)), first)
-                if ring ~= nil and inside(ring) >= RINGS_LAND then take(ring, sides[k][1], sides[k][2], r); done = true; break end
-            end
-            if done then break end
+            if to == first then break end
         end
-        -- no room for one through that tile: any ring that comes by the portal
-        for _, r in ipairs(not done and RINGS_R or {}) do
-            for k = 0, 11 do
-                local a = 2 * math.pi * k / 12
-                local x, y = floor(portal % w + (r - 2) * math.cos(a) + 0.5), floor(floor(portal / w) + (r - 2) * math.sin(a) + 0.5)
-                local ring = x >= 0 and x < w and y >= 0 and y < m.h and draw_ring(m, x, y, r, open, nil, max(6, floor(r * 0.55)))
-                if ring and inside(ring) >= RINGS_LAND and road_near(raster(m, ring), w, portal, PORTAL_NEAR) < huge then
-                    take(ring, x, y, r); done = true; break
+        if not laid then return nil end
+        if last == first then break end
+    end
+    if last ~= first then return nil end
+    live(g)
+    for _, p in ipairs(g.V) do
+        if #p.e ~= 0 and #p.e ~= 2 then return nil end
+    end
+    return g
+end
+
+-- A few closed roads, each on its own and each round one biome: the spawn portal's first, the Pig King's next,
+-- then the biome farthest from the loops so far. Returns the network and how many, or nil.
+local function draw_rings(m, open, portal, king, rng)
+    local w, N = m.w, m.N
+    local biome = m.biome
+    -- how deep in its biome each tile is: 1 on its edge
+    local depth, q = {}, {}
+    for i = 0, N - 1 do
+        if m.pass[i] and biome[i] ~= nil then
+            local b = biome[i]
+            if biome[i - 1] ~= b or biome[i + 1] ~= b or biome[i - w] ~= b or biome[i + w] ~= b then depth[i] = 1; q[#q + 1] = i end
+        end
+    end
+    local k = 1
+    while k <= #q do
+        local i = q[k]; k = k + 1
+        for n = 1, 8 do
+            local j = i + OY[n] * w + OX[n]
+            if depth[j] == nil and m.pass[j] and biome[j] ~= nil then depth[j] = depth[i] + 1; q[#q + 1] = j end
+        end
+    end
+    -- per biome: its tiles, and its core, the biggest piece of what lies deeper than the road, widened back to the road
+    local all, order = {}, {}
+    for i = 0, N - 1 do
+        local b = m.pass[i] and biome[i]
+        if b then
+            if all[b] == nil then all[b] = { mine = {}, n = 0, sx = 0, sy = 0, key = b }; order[#order + 1] = all[b] end
+            local t = all[b]
+            t.mine[i], t.n, t.sx, t.sy = true, t.n + 1, t.sx + i % w, t.sy + floor(i / w)
+        end
+    end
+    table.sort(order, function(a, b) return a.key < b.key end)
+    for _, t in ipairs(order) do
+        local seen, best = {}, nil
+        for i = 0, N - 1 do
+            if t.mine[i] and not seen[i] and depth[i] >= RINGS_IN + 2 then
+                local piece, at = { i }, 1
+                seen[i] = true
+                while at <= #piece do
+                    local c = piece[at]; at = at + 1
+                    for _, j in ipairs({ c - 1, c + 1, c - w, c + w }) do
+                        if t.mine[j] and not seen[j] and depth[j] >= RINGS_IN + 2 then seen[j] = true; piece[#piece + 1] = j end
+                    end
+                end
+                if best == nil or #piece > #best then best = piece end
+            end
+        end
+        if best ~= nil then
+            t.core = {}
+            for _, c in ipairs(best) do
+                for dy = -2, 2 do
+                    for dx = -2, 2 do
+                        local j = c + dy * w + dx
+                        if t.mine[j] and depth[j] >= RINGS_IN then t.core[j] = true end
+                    end
                 end
             end
-            if done then break end
         end
+        t.x, t.y = t.sx / t.n, t.sy / t.n
     end
-    -- round the landmarks: the Pig King first, then the one farthest from the rings so far
-    local spots = {}
-    for _, goal in ipairs(landmarks) do
-        if goal[1] ~= "multiplayer_portal" then spots[#spots + 1] = { goal[4] % w, floor(goal[4] / w), goal[1] == "pigking" } end
-    end
-    for y = 0, m.h - 1, 6 do
-        for x = 0, w - 1, 6 do
-            if open[y * w + x] and m.coast[y * w + x] >= 6 then spots[#spots + 1] = { x, y, false, true } end
-        end
-    end
-    local most = RINGS_MOST[1] + (rng and floor(rng() * (RINGS_MOST[2] - RINGS_MOST[1] + 1)) or 0)
-    local tried = {}
+
+    local g = { V = {}, E = {}, w = m.w, h = m.h }
+    local shut, rings = {}, {}
+    local most = RINGS_MOST[1] + floor(rng() * (RINGS_MOST[2] - RINGS_MOST[1] + 1))
+    local first = { portal and biome[portal], king and biome[king] }
     while #rings < most do
-        local best, bn
-        for k, s in ipairs(spots) do
-            local fits, near = room(s[1], s[2], RINGS_R[#RINGS_R])
-            if fits and not tried[k] then
-                -- the Pig King before the other landmarks, those before open ground
-                local n = near + (s[3] and 2000 or s[4] and 0 or 1000)
-                if bn == nil or n > bn then best, bn = k, n end
+        local pick, pn
+        for _, t in ipairs(order) do
+            if t.core ~= nil and not t.tried then
+                local near = huge
+                for _, o in ipairs(rings) do near = min(near, (o.x - t.x) ^ 2 + (o.y - t.y) ^ 2) end
+                local n = t.key == first[1] and 1e12 or t.key == first[2] and 1e11 or near < huge and near or t.n
+                if pn == nil or n > pn then pick, pn = t, n end
             end
         end
-        if best == nil then break end
-        tried[best] = true
-        local s = spots[best]
-        for _, r in ipairs(sizes()) do
-            if room(s[1], s[2], r) then
-                local ring = draw_ring(m, s[1], s[2], r, open, shut, max(6, floor(r * 0.55)))
-                if ring ~= nil and inside(ring) >= RINGS_LAND then take(ring, s[1], s[2], r); break end
+        if pick == nil then break end
+        pick.tried = true
+        local ring
+        for try = 0, 2 do
+            ring = draw_loop(m, pick.core, pick.mine, depth, open, shut, try * RINGS_STEP / 3)
+            if ring ~= nil and inside(ring) < RINGS_LAND then ring = nil end
+            if ring ~= nil then break end
+        end
+        if ring ~= nil then
+            local at = {}
+            for _, p in ipairs(ring.V) do at[#at + 1] = vertex(g, p.x, p.y) end
+            for _, e in ipairs(ring.E) do connect(g, at[e.a], at[e.b], 3, true) end
+            for i in pairs(raster(m, ring)) do
+                for dy = -RINGS_GAP, RINGS_GAP do
+                    for dx = -RINGS_GAP, RINGS_GAP do shut[i + dy * w + dx] = true end
+                end
             end
+            rings[#rings + 1] = pick
         end
     end
     if #rings == 0 then return nil end
@@ -1431,7 +1497,7 @@ local function find_ring(m, open)
     end)
     for _, r in ipairs(RING_R) do
         for k = 1, min(#middles, 40) do
-            local g = draw_ring(m, middles[k][1] % w, floor(middles[k][1] / w), r, open)
+            local g = draw_ring(m, middles[k][1], r, open)
             if g ~= nil then return g, r end
         end
     end
@@ -1469,11 +1535,11 @@ local function shape(m, g, landmarks, portal, rng)
     end
     if style.shape == "rings" then
         local n
-        g, n = draw_rings(m, reach, first[1][2][1][1], portal, mark_goals(m, landmarks, portal), rng)
-        if g == nil then return nil, "no room for a ring" end
+        g, n = draw_rings(m, reach, portal, king[1] and king[1][4], rng)
+        if g == nil then return nil, "no biome with room for a loop" end
         local note = string.format("%d rings, %d tiles of road", n, total(g))
-        -- a portal on a strip of land too thin for a ring has none: a road to it would join the rings to something
-        if road_near(raster(m, g), w, portal, PORTAL_NEAR) == huge then note = note .. ", none by the spawn portal (no room)" end
+        -- a loop follows its biome's edge, so the portal can stand well inside it: no road is led there
+        if road_near(raster(m, g), w, portal, PORTAL_NEAR) == huge then note = note .. ", none by the spawn portal" end
         return g, note
     end
     local note

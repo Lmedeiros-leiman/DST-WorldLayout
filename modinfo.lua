@@ -124,7 +124,7 @@ configuration_options = {
         options = {
             { description = "One of three", data = "mix", hover = "Each world gets joined roads, rings or the game's own roads, picked by its seed." },
             { description = "Joined", data = "joined", hover = "The game's loose roads joined into one network, with a road to the spawn portal and to each wormhole area. Small loops are cut." },
-            { description = "Rings", data = "rings", hover = "A few closed loops that touch nothing: one past the spawn portal, the others round the Pig King and other landmarks." },
+            { description = "Rings", data = "rings", hover = "A few closed loops that touch nothing, each along the edge of one biome." },
             { description = "The game's own", data = false },
         },
         default = "mix",
