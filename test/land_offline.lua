@@ -5,6 +5,7 @@
 -- "NEST" line per goose nest, in tile coordinates. Exits nonzero when a check fails.
 -- Options: wormhole_areas, island_wormhole, spread_nests, swamp_zones, tumbleweed_min, roads (as in modinfo.lua), seed,
 -- style=vanilla|joined|rings|spine|ring|sparse (the road style a theme file would set).
+-- tumbleweed_setting=rare|often|... is the world's own tumbleweed setting, handed to the wrapped Generate in its level.
 -- roads=mix|joined|rings|false as the option has it (mix: joined, rings or the game's own, by the seed); true stands for joined.
 -- plant=1 makes a 6x6 square of the swamp a set piece's ground (off the rooms' lists), to check
 -- that nothing in or beside it is moved. With swamp_zones on, a swamp the pass leaves as the
@@ -17,12 +18,12 @@
 
 local path = assert(arg[1], "usage: lua5.1 test/land_offline.lua <save file> [key=value ...]")
 local opts = { wormhole_areas = true, island_wormhole = 1, spread_nests = true, swamp_zones = true, roads = true, debug_map = true, tumbleweed_min = 5 }
-local seed, plant, swamp_left, style
+local seed, plant, swamp_left, style, tumbleweed_setting
 for k = 2, #arg do
     local key, v = arg[k]:match("^([%w_]+)=(.*)$")
     assert(key, "bad option " .. arg[k])
-    if key == "style" then style = v elseif key == "roads" and v ~= "true" and v ~= "false" then opts.roads = v elseif v == "true" then v = true elseif v == "false" then v = false else v = assert(tonumber(v), "bad value " .. arg[k]) end
-    if key == "seed" then seed = v elseif key == "plant" then plant = v elseif key == "swamp_left" then swamp_left = v elseif key == "style" then ROAD_STYLE = style else opts[key] = v end
+    if key == "style" then style = v elseif key == "tumbleweed_setting" then tumbleweed_setting = v elseif key == "roads" and v ~= "true" and v ~= "false" then opts.roads = v elseif v == "true" then v = true elseif v == "false" then v = false else v = assert(tonumber(v), "bad value " .. arg[k]) end
+    if key == "seed" then seed = v elseif key == "plant" then plant = v elseif key == "swamp_left" then swamp_left = v elseif key == "style" then ROAD_STYLE = style elseif key ~= "tumbleweed_setting" then opts[key] = v end
 end
 
 local fh = assert(io.open(path, "rb"))
@@ -244,7 +245,7 @@ GLOBAL = {
     IsLandTile = is_land,
     Graph = Graph, SEED = seed or (save.meta and save.meta.seed) or 1,
     rawget = rawget, pcall = pcall, tonumber = tonumber, os = os, next = next,
-    setmetatable = setmetatable,
+    setmetatable = setmetatable, select = select,
     require = function(name) return name == "map/forest_map" and forest_map or nil end,   -- map/network: Graph is already here
 }
 GetModConfigData = function(name) return opts[name] end
@@ -267,7 +268,7 @@ for k, id in ipairs(ids) do
     poly_x[id], poly_y[id] = {}, {}
     for j, p in ipairs(save.map.topology.nodes[k].poly) do poly_x[id][j], poly_y[id][j] = p[1] / 4 + w / 2, p[2] / 4 + h / 2 end
 end
-local made, second, third = forest_map.Generate("forest", "two", "three")
+local made, second, third = forest_map.Generate("forest", "two", "three", nil, { overrides = { tumbleweed = tumbleweed_setting } })
 print = real_print
 assert(second == "two" and third == "three", "the wrapped Generate lost a return value")
 -- from here on `roads` are the saved ones
@@ -1354,18 +1355,23 @@ do
     local ROOMS = { BGBadlands = true, Badlands = true, BuzzardyBadlands = true }
     local now = ents.tumbleweedspawner or {}
     local want = opts.tumbleweed_min or 0
-    local said, said_near, short
+    local said, said_near, short, tight, left
     for _, l in ipairs(lines) do
         said = said or l:match("tumbleweed spawners: the game placed %d+, (%d+) added")
-        said_near = said_near or l:match("tumbleweed spawners: .- the nearest (%d+) tiles from another")
+        said_near = said_near or l:match("tumbleweed spawners: .- the nearest ([%d.]+) tiles from another")
+        tight = tight or l:find("with no tile 12 from every other", 1, true) ~= nil
+        left = left or l:find("tumbleweed spawners: %d+, left so: the world is set to") ~= nil
         short = short or l:find("tumbleweed spawners: no room for more", 1, true) ~= nil or l:find("none added", 1, true) ~= nil
     end
+    local set_other = tumbleweed_setting ~= nil and tumbleweed_setting ~= "default"
     for k, b in ipairs(tumble_before) do
         check(now[k] == b.e and b.e.x == b.x and b.e.z == b.z, "tumbleweed spawner %d of the game's was moved or dropped", k)
     end
     local added = #now - #tumble_before
-    if want == 0 or #tumble_before == 0 or #tumble_before >= want then
-        check(added == 0, "%d tumbleweed spawners added where none was due: the game placed %d, the option asks for %d", added, #tumble_before, want)
+    if want == 0 or #tumble_before == 0 or #tumble_before >= want or set_other then
+        check(added == 0, "%d tumbleweed spawners added where none was due: the game placed %d, the option asks for %d, the world is set to %s",
+            added, #tumble_before, want, tostring(tumbleweed_setting))
+        check(not set_other or want == 0 or #tumble_before == 0 or #tumble_before >= want or left, "the pass did not say it left a world set to %s alone", tostring(tumbleweed_setting))
     else
         check(#now == want or (short and #now < want), "%d tumbleweed spawners, the option asks for %d and the pass did not say why", #now, want)
         check((tonumber(said) or 0) == added, "the pass said %s tumbleweed spawners added, %d were", tostring(said), added)
@@ -1382,14 +1388,14 @@ do
             for dx = -1, 1 do dry = dry and is_land(tiles[(y + dy) * w + x + dx]) end
         end
         check(dry, "tumbleweed spawner added at %d,%d beside the water", x, y)
-        for j = 1, k - 1 do
-            local ox, oy = tile_of(now[j])
-            nearest = math.min(nearest, math.sqrt((ox - x) ^ 2 + (oy - y) ^ 2))
+        for j = 1, k - 1 do   -- from where they stand, not from their tiles' centres
+            nearest = math.min(nearest, math.sqrt((now[j].x - now[k].x) ^ 2 + (now[j].z - now[k].z) ^ 2) / 4)
         end
     end
     if added > 0 then
-        check(math.floor(nearest) == tonumber(said_near), "the nearest added tumbleweed spawner is %.1f tiles from another, the pass said %s", nearest, tostring(said_near))
-        check(nearest >= 12 or short or #now == want, "an added tumbleweed spawner stands %.1f tiles from another", nearest)
+        check(math.abs(nearest - (tonumber(said_near) or -1)) < 0.06, "the nearest added tumbleweed spawner is %.2f tiles from another, the pass said %s", nearest, tostring(said_near))
+        -- nearer than 12 only where the pass said no tile was that far from the others
+        check(nearest >= 12 or tight, "an added tumbleweed spawner stands %.2f tiles from another", nearest)
     end
     print(string.format("TUMBLE the game placed %d, now %d (the option asks for %d)%s", #tumble_before, #now, want,
         added > 0 and string.format("; the nearest added one %.1f tiles from another", nearest) or ""))
