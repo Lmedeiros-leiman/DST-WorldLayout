@@ -1725,10 +1725,11 @@ end
 local hooked = false     -- the save can be given other roads (the end of this file)
 local new_roads = nil   -- the roads for the save, from the land pass of the world being generated
 -- The same as the save holds them, made when they are planned: so a failure shows before the rest of the world
--- is planned around them, and nothing can fail when the save is written. { roads, width, height }
+-- is planned around them, and nothing can fail when the save is written. (The game gives the land pass and the
+-- save the same width and height: map/forest_map.lua.)
 local new_saved = nil
 local function for_save(m, lines)
-    return { ROADS.to_save({ width = m.w, height = m.h }, lines), m.w, m.h }
+    return ROADS.to_save({ width = m.w, height = m.h }, lines)
 end
 
 -- The first road plan. Returns the network, or nil when the game's roads stay.
@@ -1985,19 +1986,9 @@ if ROAD and STYLE ~= "vanilla" then
         hooked = true
         local vanilla_generate = forest_map.Generate
         local function finish(save, ...)
-            if new_roads ~= nil and type(save) == "table" and type(save.map) == "table" then
-                if new_saved ~= nil and save.map.width == new_saved[2] and save.map.height == new_saved[3] then
-                    save.map.roads = new_saved[1]
-                    log("roads: %d roads saved in place of the game's", #new_saved[1])
-                else   -- a map of another size than the land pass saw: made again for the size the save has
-                    local ok, roads = G.pcall(ROADS.to_save, save.map, new_roads)
-                    if ok then
-                        save.map.roads = roads
-                        log("roads: %d roads saved in place of the game's (made for the save's size)", #roads)
-                    else
-                        log("error writing the roads, the game's roads kept: %s", tostring(roads))
-                    end
-                end
+            if new_saved ~= nil and type(save) == "table" and type(save.map) == "table" then
+                save.map.roads = new_saved
+                log("roads: %d roads saved in place of the game's", #new_saved)
             end
             new_roads, new_saved = nil, nil
             return save, ...

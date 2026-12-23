@@ -1156,6 +1156,28 @@ do
                 local task = main[i] and tostring(id):match("^([^:]*)")
                 if task then task_size[task] = (task_size[task] or 0) + 1 end
             end
+            -- How deep each tile lies in its biome, 1 on the biome's edge. A small biome's tiles are no edge.
+            local big_of, tdepth, queue = {}, {}, {}
+            for i, id in pairs(room_of) do
+                local task = main[i] and tostring(id):match("^([^:]*)")
+                if task and task_size[task] >= 400 then big_of[i] = task end
+            end
+            for i, task in pairs(big_of) do
+                for _, j in ipairs({ i - 1, i + 1, i - w, i + w }) do
+                    if not main[j] or (big_of[j] and big_of[j] ~= task) then tdepth[i] = 1 end
+                end
+                if tdepth[i] then queue[#queue + 1] = i end
+            end
+            local at = 1
+            while at <= #queue do
+                local i = queue[at]; at = at + 1
+                for dy = -1, 1 do
+                    for dx = -1, 1 do
+                        local j = i + dy * w + dx
+                        if big_of[j] == big_of[i] and tdepth[j] == nil then tdepth[j] = tdepth[i] + 1; queue[#queue + 1] = j end
+                    end
+                end
+            end
             check(n_pieces == #roads, "style rings: %d roads in %d pieces", #roads, n_pieces)
             check(#roads >= 2, "style rings: %d roads, under two the game's roads should stay", #roads)
             -- no stretch of a loop meets another but its two neighbours
@@ -1187,6 +1209,22 @@ do
                     if task and not tasks[task] and task_size[task] >= 400 then tasks[task] = true; kinds = kinds + 1 end
                 end)
                 check(kinds == 1, "style rings: road %d runs through %d biomes", k, kinds)
+                -- and goes round most of that biome: of its tiles 4 deep or more, half at least lie inside the loop
+                local mine = next(tasks)
+                local deep, held = 0, 0
+                for i, task in pairs(big_of) do
+                    if task == mine and (tdepth[i] or 0) >= 4 then
+                        deep = deep + 1
+                        local x, y = i % w, math.floor(i / w)
+                        local odd, l = false, n - 1
+                        for j = 1, n - 1 do
+                            if (r[3][j] > y) ~= (r[3][l] > y) and x < (r[2][l] - r[2][j]) * (y - r[3][j]) / (r[3][l] - r[3][j]) + r[2][j] then odd = not odd end
+                            l = j
+                        end
+                        if odd then held = held + 1 end
+                    end
+                end
+                check(held >= 0.5 * deep, "style rings: road %d goes round %d of the %d tiles deep in its biome", k, held, deep)
                 samples(r, function(x, y)
                     local i = tile(x, y)
                     for dy = -5, 5 do

@@ -448,7 +448,7 @@ local function ground(m, entities, root, clutter, rng)
             end
         end
     end
-    m.step, m.things, m.poison, m.cross_step = step, things, poison, cross_step
+    m.step, m.things, m.poison, m.cross_step, m.never = step, things, poison, cross_step, hard
 end
 
 -- A plant or loose thing the road may take away: of the common kinds, a room's own and not a set
@@ -1324,17 +1324,26 @@ local function draw_ring(m, c, r, open)
     return g
 end
 
--- the land inside a closed road, in tiles, less the road's own
-local function inside(ring)
-    local v, from, sum, len = 1, nil, 0, 0
+-- how many of the tiles (a list) lie inside a closed road
+local function inside(ring, tiles, w)
+    local xs, ys = {}, {}
+    local v, from = 1, nil
     repeat
         local e = ring.V[v].e[1] ~= from and ring.V[v].e[1] or ring.V[v].e[2]
-        local o = other(e, v)
-        sum = sum + ring.V[v].x * ring.V[o].y - ring.V[o].x * ring.V[v].y
-        len = len + dist(ring, v, o)
-        v, from = o, e
+        xs[#xs + 1], ys[#ys + 1] = ring.V[v].x, ring.V[v].y
+        v, from = other(e, v), e
     until v == 1
-    return abs(sum) / 2 - len / 2
+    local n = 0
+    for _, i in ipairs(tiles) do
+        local x, y = i % w, floor(i / w)
+        local odd, l = false, #xs
+        for k = 1, #xs do
+            if (ys[k] > y) ~= (ys[l] > y) and x < (xs[l] - xs[k]) * (y - ys[k]) / (ys[l] - ys[k]) + xs[k] then odd = not odd end
+            l = k
+        end
+        if odd then n = n + 1 end
+    end
+    return n
 end
 
 -- two straight stretches cross or touch
@@ -1414,7 +1423,11 @@ local function draw_loop(m, core, mine, depth, open, shut, turn, past)
         pts[#pts + 1] = { bend, past }
         table.sort(pts, function(a, b) return a[1] < b[1] end)
     end
-    for k, p in ipairs(pts) do pts[k] = vertex(g, p[2] % w, floor(p[2] / w)) end
+    local bend_at
+    for k, p in ipairs(pts) do
+        pts[k] = vertex(g, p[2] % w, floor(p[2] / w))
+        if bend and p[2] == past then bend_at = pts[k] end
+    end
     if #pts < 5 then return nil end
     -- from point to point; one that can't be reached is left out, two in a row are not
     local first, last, k = pts[1], pts[1], 2
@@ -1435,6 +1448,7 @@ local function draw_loop(m, core, mine, depth, open, shut, turn, past)
         if last == first then break end
     end
     if last ~= first then return nil end
+    if bend_at ~= nil and #g.V[bend_at].e == 0 then return nil end   -- the bend was the point left out
     live(g)
     for _, p in ipairs(g.V) do
         if #p.e ~= 0 and #p.e ~= 2 then return nil end
@@ -1511,11 +1525,11 @@ local function draw_rings(m, open, portal, past, king, rng)
         local b = m.pass[i] and biome[i]
         if b then
             -- in the order of their first tile: the numbers the biomes have come from the order the game lists rooms in
-            if all[b] == nil then all[b] = { mine = {}, n = 0, sx = 0, sy = 0, key = b, marsh = 0, deep = 0 }; order[#order + 1] = all[b] end
+            if all[b] == nil then all[b] = { mine = {}, n = 0, sx = 0, sy = 0, key = b, marsh = 0, deep = {} }; order[#order + 1] = all[b] end
             local t = all[b]
             t.mine[i], t.n, t.sx, t.sy = true, t.n + 1, t.sx + i % w, t.sy + floor(i / w)
             if m.tile[i] == MARSH then t.marsh = t.marsh + 1 end
-            if (depth[i] or 0) >= RINGS_IN then t.deep = t.deep + 1 end
+            if (depth[i] or 0) >= RINGS_IN then t.deep[#t.deep + 1] = i end
         end
     end
     for _, t in ipairs(order) do
@@ -1545,7 +1559,7 @@ local function draw_rings(m, open, portal, past, king, rng)
                 end
             end
             -- a loop round less than most of the biome would leave a whole arm of it out
-            if held < RINGS_LAND or held < t.deep * RINGS_SHARE then t.core = nil end
+            if held < RINGS_LAND or held < #t.deep * RINGS_SHARE then t.core = nil end
         end
         t.x, t.y = t.sx / t.n, t.sy / t.n
     end
@@ -1577,10 +1591,15 @@ local function draw_rings(m, open, portal, past, king, rng)
         end
         if pick == nil then break end
         pick.tried = true
+        -- Three starting places along the outline; for the portal's biome first with the bend to the portal, then
+        -- without. The finished loop has to go round most of the biome too: its points cut the outline's corners.
         local ring
-        for try = 0, 2 do
-            ring = draw_loop(m, pick.core, pick.mine, depth, open, shut, try * RINGS_STEP / 3, pick.key == first[1] and past or nil)
-            if ring ~= nil and inside(ring) < RINGS_LAND then ring = nil end
+        for try = 0, pick.key == first[1] and 5 or 2 do
+            ring = draw_loop(m, pick.core, pick.mine, depth, open, shut, (try % 3) * RINGS_STEP / 3, pick.key == first[1] and try < 3 and past or nil)
+            if ring ~= nil then
+                local held = inside(ring, pick.deep, w)
+                if held < RINGS_LAND or held < #pick.deep * RINGS_SHARE then ring = nil end
+            end
             if ring ~= nil then break end
         end
         if ring ~= nil then
@@ -1714,7 +1733,7 @@ local function wrong(m, g)
         local why
         along(p.x, p.y, q.x, q.y, FINE, function(x, y)
             local i = y * m.w + x
-            if e.new and m.poison[i] and not m.was_road[i] and not (m.crossed and m.crossed[i]) then why = "ground the game keeps roads out of"
+            if e.new and m.poison[i] and not m.was_road[i] and (m.never[i] or not (m.crossed and m.crossed[i])) then why = "ground the game keeps roads out of"
             elseif e.new and m.things[i] and #m.things[i] > 0 and not m.was_road[i] then why = "something that stays"
             elseif not m.pass[i] and not m.was_road[i] then why = "ground off the mainland" end
             return why == nil
