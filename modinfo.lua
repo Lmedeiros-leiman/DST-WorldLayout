@@ -118,6 +118,16 @@ configuration_options = {
         default = true,
     },
     {
+        name = "roads",
+        label = "Roads joined up",
+        hover = "Join the game's loose roads into one network, with a road to the spawn portal and to each wormhole area. Small loops are cut, and plants standing on a road are removed. Areas the game keeps roads out of, like the Oasis desert, stay without.",
+        options = {
+            { description = "Yes", data = true },
+            { description = "No", data = false },
+        },
+        default = true,
+    },
+    {
         name = "debug_map",
         label = "Debug: tile map in the log",
         hover = "Print the generated tile map, the tiles the island wormhole keeps off and the swamp's way through to the server log. For testing only.",

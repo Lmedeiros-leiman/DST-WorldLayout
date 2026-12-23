@@ -34,8 +34,13 @@
 -- spider dens in groups beside each other further in, tentacles and reeds in the middle. A
 -- swamp that is the way from one part of the mainland to another also gets trees and bushes
 -- along the way through, and its tentacles keep off it. Nothing is added or taken away, and
--- set pieces in the swamp are left as they are. This runs first, so the wormholes and nests
--- are planned around where the tentacles, merms and spiders end up.
+-- set pieces in the swamp are left as they are. This runs before the wormholes and nests, so
+-- they are planned around where the tentacles, merms and spiders end up.
+--
+-- The roads (roads.lua): the game's roads are a dozen loose lines, most of them ending nowhere.
+-- They are joined into one network first, so the swamp, the wormholes and the nests are planned
+-- around the new roads; once the wormhole areas are known, a road is led to each of them. The
+-- game saves its own list of roads after all this, so the new list is put in the save there.
 
 local G = GLOBAL
 
@@ -44,7 +49,8 @@ local ISLAND = GetModConfigData("island_wormhole") or 0   -- 0 never, 1 one worl
 local NESTS = GetModConfigData("spread_nests")
 local SWAMP = GetModConfigData("swamp_zones")
 local DEBUG = GetModConfigData("debug_map")
-if not (WORMHOLES or NESTS or SWAMP) then
+local ROAD = GetModConfigData("roads")
+if not (WORMHOLES or NESTS or SWAMP or ROAD) then
     return
 end
 -- The game loads map/network (the Graph class) only when generation starts, after mods.
@@ -54,6 +60,11 @@ if Graph == nil or Graph.SwapOutWormholeMarkers == nil then
     print("[WorldLayout] land placement off: the game's wormhole linking was not found")
     return
 end
+
+modimport("roads.lua")
+-- How the roads are rewritten, one of ROADS.STYLES (roads.lua). A file that sets a world's theme
+-- can set ROAD_STYLE before this one is loaded.
+local STYLE = ROAD_STYLE or "joined"
 
 local AREAS = 4
 -- walking tiles between two area centres; the next value is tried when four don't fit. An end
@@ -282,46 +293,20 @@ local function read_map(entities, w, h)
 end
 
 -- Roads are lines the game draws over the turf (WorldSim:DrawRoads), not a turf of their own.
--- The game reads them back with WorldSim:GetRoad(index, join_islands) when it saves the map:
--- road count, weight, and the points' x and y in tiles. Marks the tiles along them.
+-- The game reads them back with WorldSim:GetRoad(index, join_islands) when it saves the map.
+-- Marks the tiles within ROAD_CLEAR of the lines: { weight, xs, ys } each, points in tiles.
+local function mark_roads(m, lines)
+    m.road, m.road_points = ROADS.tiles(m, lines, ROAD_CLEAR)
+end
+
 local function read_roads(m)
-    local ws = G.WorldSim
-    local w, h = m.w, m.h
-    local road = {}
-    local points = 0
-    local index, count = 0, 1
-    m.roads_read = true
-    while index < count do
-        local ok, num, _, xs, ys = G.pcall(ws.GetRoad, ws, index, false)
-        if not ok or type(num) ~= "number" or type(xs) ~= "table" or type(ys) ~= "table" then
-            log("error reading the roads, wormholes and nests are placed without regard to them: %s", tostring(num))
-            m.roads_read = false
-            break
-        end
-        count = math.min(num, 1000)
-        -- a road of fewer than 3 points is never saved, so never drawn (forest_map.lua keeps
-        -- roads of at least 3 to 5 points)
-        for k = 1, (#xs >= 3) and #xs or 0 do
-            local x1, y1 = xs[k], ys[k]
-            local x2, y2 = xs[k + 1] or x1, ys[k + 1] or y1
-            if type(x1) == "number" and type(y1) == "number" and type(x2) == "number" and type(y2) == "number" then
-                points = points + 1
-                local steps = math.max(1, math.ceil(math.max(math.abs(x2 - x1), math.abs(y2 - y1)) * 2))
-                for st = 0, steps do
-                    local tx = math.floor(x1 + (x2 - x1) * st / steps + 0.5)
-                    local ty = math.floor(y1 + (y2 - y1) * st / steps + 0.5)
-                    for dy = -ROAD_CLEAR, ROAD_CLEAR do
-                        for dx = -ROAD_CLEAR, ROAD_CLEAR do
-                            local nx, ny = tx + dx, ty + dy
-                            if nx >= 0 and nx < w and ny >= 0 and ny < h then road[ny * w + nx] = true end
-                        end
-                    end
-                end
-            end
-        end
-        index = index + 1
+    local lines, why = ROADS.read()
+    if lines == nil then
+        log("error reading the roads, wormholes and nests are placed without regard to them: %s", why)
     end
-    m.road, m.road_points = road, points
+    m.roads_read = lines ~= nil
+    mark_roads(m, lines or {})
+    return lines
 end
 
 -- Biomes. The world is made of tasks ("Speak to the king", "Badlands"...), each a group of
@@ -1010,7 +995,7 @@ local function plan_swamp(m, entities, rng)
     for _, p in ipairs(SWAMP_THINGS) do counts[#counts + 1] = string.format("%d %s", #movers[p], p) end
     return moves, {
         tiles = #tiles, sides = #wide, sizes = sizes, crossed = crossed, t1 = t1 / 2, t2 = t2 / 2, deepest = vals[#vals] / 2,
-        counts = table.concat(counts, ", "), groups = { nm, ns }, left = left, bare = bare, loose = loose, way = way_list,
+        counts = table.concat(counts, ", "), groups = { nm, ns }, ground = sw, left = left, bare = bare, loose = loose, way = way_list,
     }
 end
 
@@ -1528,6 +1513,7 @@ local function plan_wormholes(m, rng)
     end
     if ends == nil then return nil, why end
     for _, note in ipairs(m.notes) do log("%s", note) end
+    m.areas = ends
     local area_of = {}
     for a = 1, AREAS do
         for k = 1, 3 do area_of[ends[a][k]] = a end
@@ -1569,6 +1555,11 @@ local function plan_wormholes(m, rng)
         end
         pairs_[pair][side] = spot
         area_of[spot] = area_of[old]
+        for _, area in ipairs(ends) do
+            for k = 1, 3 do
+                if area[k] == old then area[k] = spot end
+            end
+        end
         take(m, spot, true)
         log("island wormhole: pair %s now leads to %s at %s", string.char(64 + pair), name, where(m, spot))
     end
@@ -1729,30 +1720,114 @@ local function plan_nests(m, entities, wormholes)
     return moves, stuck
 end
 
+local hooked = false     -- the save can be given other roads (the end of this file)
+local new_roads = nil   -- the roads for the save, from the land pass of the world being generated
+
+-- The first road plan. Returns the network, or nil when the game's roads stay.
+local function join_roads(m, root, entities, lines, rng)
+    if lines == nil then return nil end
+    if #lines == 0 then
+        log("roads: the game made none in this world, none are added")
+        return nil
+    end
+    local ok, g, s, new = G.pcall(function()
+        m.style = ROADS.STYLES[STYLE]
+        if m.style == nil then return nil, "no road style " .. tostring(STYLE) end
+        local g, s = ROADS.plan(m, entities, root, lines, CLUTTER, rng)
+        return g, s, g and ROADS.lines(g)
+    end)
+    if not ok then
+        log("error in the road plan, the game's roads kept: %s", tostring(g))
+        return nil
+    elseif g == nil then
+        log("roads: the game's roads kept (%s)", tostring(s))
+        return nil
+    end
+    log("roads: %d pieces joined into %d with %d new stretches (%d tiles of new road); %d small loops cut, %d zigzags straightened, %d stubs dropped, %d loose ends joined",
+        s.before, s.after, s.joined, s.new, s.loops, s.bends, s.stubs, s.linked)
+    if s.after > 1 then log("roads: %d pieces stay apart: between them is no land but what the game keeps roads out of, or no room for a road", s.after) end
+    log("roads: led around %d things that stay, %d stretches left over them; spawn portal: %s; %d tiles of road before, %d after",
+        s.mended, s.left, s.portal or "-", s.length_before, s.length)
+    mark_roads(m, new)
+    new_roads = new
+    return g
+end
+
+-- The second: a road to each wormhole area.
+local function lead_roads(m, g, ends)
+    local ok, s, new = G.pcall(function()
+        local s, why = ROADS.plan_leads(m, g, m.areas, ends, m.swamp_ground)
+        if s == nil then return nil, why end
+        return s, ROADS.lines(g)
+    end)
+    if not ok then
+        log("error in the plan of the roads to the wormhole areas, none are added: %s", tostring(s))
+    elseif s == nil then
+        log("roads: none added to the wormhole areas (%s)", tostring(new))
+    else
+        log("roads: %d wormhole areas had a road near, a road led to %d more (%d tiles)%s; %d pieces, %d tiles in the end", s.had, s.led, s.new,
+            #s.missed > 0 and string.format(", none to area %s: no open ground to it", table.concat(s.missed, " and ")) or "", s.after, s.length)
+        mark_roads(m, new)
+        new_roads = new
+    end
+end
+
+-- Takes the plants and loose things off the roads' lines.
+local function clear_roads(m, entities)
+    local on = ROADS.tiles(m, new_roads, 0)
+    local w, h = m.w, m.h
+    local gone = {}
+    for prefab, list in pairs(entities) do
+        if CLUTTER[prefab] and type(list) == "table" then
+            for k, e in ipairs(list) do
+                if type(e) == "table" and e.x and e.z then
+                    local x, y = e.x / 4 + w / 2, e.z / 4 + h / 2
+                    local tx, ty = math.floor(x + 0.5), math.floor(y + 0.5)
+                    if on[ty * w + tx] and ROADS.removable(CLUTTER, prefab, e, x - tx, y - ty) then gone[#gone + 1] = { list, k } end
+                end
+            end
+        end
+    end
+    for k = #gone, 1, -1 do table.remove(gone[k][1], gone[k][2]) end   -- each list's from its end
+    log("roads: took %d plants and loose things off them", #gone)
+end
+
 local function land_pass(root, entities, width, height)
+    new_roads = nil
     if root.wormholeprefab ~= "wormhole" then return end   -- caves link tentacle pillars: nothing of theirs is touched
     local markers = entities["wormhole_MARKER"]
     local do_wormholes = WORMHOLES and type(markers) == "table" and #markers >= 2
     local do_nests = NESTS and type(entities["moose_nesting_ground"]) == "table"
-    if not (do_wormholes or do_nests or SWAMP) then return end
+    local do_roads = ROAD and STYLE ~= "vanilla"
+    if not (do_wormholes or do_nests or SWAMP or do_roads) then return end
 
     local t0 = G.os and G.os.clock and G.os.clock() or nil
     local m = read_map(entities, width, height)
     m.ROAD = G.WORLD_TILES.ROAD
     m.taken, m.cleared, m.banned, m.notes = {}, {}, {}, {}
+    m.road_time = 0
+    local function timed(fn, ...)   -- adds a road step's time to m.road_time
+        local from = t0 and G.os.clock()
+        local result = fn(...)
+        if t0 then m.road_time = m.road_time + G.os.clock() - from end
+        return result
+    end
     if m.main == 0 then return end
-    read_roads(m)
+    local lines = read_roads(m)
     read_biomes(m, root)
-    log("options: wormhole_areas=%s island_wormhole=%s spread_nests=%s swamp_zones=%s; %d road points, %s", tostring(WORMHOLES), tostring(ISLAND), tostring(NESTS), tostring(SWAMP), m.road_points, m.biome_note)
+    log("options: wormhole_areas=%s island_wormhole=%s spread_nests=%s swamp_zones=%s roads=%s; %d road points, %s", tostring(WORMHOLES), tostring(ISLAND), tostring(NESTS), tostring(SWAMP), ROAD and STYLE or "false", m.road_points, m.biome_note)
     local seed = G.tonumber(G.rawget(G, "SEED")) or 1
 
-    -- The swamp first: the rest is planned around where its dangers end up.
+    -- The roads first, then the swamp, whose things keep off them and whose way through follows
+    -- them; the rest is planned around where its dangers end up.
+    local network
+    if do_roads and hooked then network = timed(join_roads, m, root, entities, lines, make_rng(seed + 15485863)) end
     if SWAMP and not m.roads_read then
         log("swamp: left as the game made it (its roads could not be read)")
     elseif SWAMP then
         local rng = make_rng(seed + 104729)
         -- the plan, every new position and every line for the log, before a record changes
-        local ok, moves, info, lines = G.pcall(function()
+        local ok, moves, info, said = G.pcall(function()
             local moves, info = plan_swamp(m, entities, rng)
             if moves == nil then return nil, info end
             for _, mv in ipairs(moves) do
@@ -1786,7 +1861,8 @@ local function land_pass(root, entities, width, height)
             end
             local indexed, err = G.pcall(index_entities, m, entities)
             if indexed then
-                for _, l in ipairs(lines) do log("%s", l) end
+                for _, l in ipairs(said) do log("%s", l) end
+                m.swamp_ground = info.ground   -- arranged round its roads: no new one goes through it
             else
                 for _, mv in ipairs(moves) do mv[1].x, mv[1].z = mv[5], mv[6] end
                 m.hard, m.any, m.at = hard, any, at
@@ -1848,6 +1924,8 @@ local function land_pass(root, entities, width, height)
         end
     end
 
+    if network ~= nil and m.style.lead and pairs_ ~= nil then timed(lead_roads, m, network, ends) end
+
     if do_nests then
         local before = #m.cleared
         local ok, moves, stuck = G.pcall(plan_nests, m, entities, ends)
@@ -1868,7 +1946,33 @@ local function land_pass(root, entities, width, height)
 
     local removed = clear_spots(m, entities, m.cleared)
     if removed > 0 then log("cleared %d plants and loose things from %d spots", removed, #m.cleared) end
-    if t0 then log("land pass took %.1f s", G.os.clock() - t0) end
+    if network ~= nil and m.style.clear then timed(clear_roads, m, entities) end
+    if t0 then log("land pass took %.1f s%s", G.os.clock() - t0, m.road_time > 0 and string.format(", the roads %.2f s of it", m.road_time) or "") end
+end
+
+-- The game fills in save.map.roads from its own list as the last thing Generate does, so the new
+-- roads go in after it. Generate also runs for the caves, and again when a world is thrown away:
+-- each run starts with no roads planned, and a run that plans none keeps the game's.
+if ROAD and STYLE ~= "vanilla" then
+    local found, forest_map = G.pcall(G.require, "map/forest_map")
+    if found and type(forest_map) == "table" and type(forest_map.Generate) == "function" then
+        hooked = true
+        local vanilla_generate = forest_map.Generate
+        local function finish(save, ...)
+            if new_roads ~= nil and type(save) == "table" and type(save.map) == "table" then
+                save.map.roads = ROADS.to_save(save.map, new_roads)
+                log("roads: %d roads saved in place of the game's", #save.map.roads)
+            end
+            new_roads = nil
+            return save, ...
+        end
+        forest_map.Generate = function(...)
+            new_roads = nil
+            return finish(vanilla_generate(...))
+        end
+    else
+        log("roads off: the game's world generation was not found")
+    end
 end
 
 local vanilla_swap = Graph.SwapOutWormholeMarkers
