@@ -65,6 +65,8 @@ Three more road styles are in the code but have no option yet: `spine` (one main
 
 A piece that doesn't fit, or fails to place, is left to vanilla. A world whose ocean doesn't have a piece (the classic task set) doesn't get it. When the wormhole areas don't fit (too little land, no room for a wormhole), the world keeps the game's own 8 wormholes. Caves are untouched.
 
+**Rare MacTusk overpopulation** (option, one world in 100). A meme world: every MacTusk camp the game made on the mainland becomes a village of five, so a world with 3 camps has 15 and a world with 1 has 5. The four new camps stand 2 to 4 tiles from the game's camp and 2 tiles from each other: an igloo is a tile and a half wide, so they stand shoulder to shoulder with room to walk between. Each takes an empty tile of open ground, never a set piece's, that can be walked to from the camp, 2 tiles from water, and nothing is removed for it. Clear ground is taken first, then ground with trees or other things beside it; beside a road a camp may stand a tile off the road, and one with no room that close goes up to 8 tiles out. A camp with no such tile at all gets fewer than four, and the log says how many. Each camp sends out its own hunting party in winter, so a village means five parties in one place. The camps are added before the wormholes and goose nests are placed, so those keep their distance from the new camps too. Only the camp itself is copied, not what a mod puts in the camp's room.
+
 ## Options
 
 | Option | Default | |
@@ -78,6 +80,7 @@ A piece that doesn't fit, or fails to place, is left to vanilla. A world whose o
 | `island_wormhole` | 1 in 100 | One wormhole leads to an ocean island: never, 1 world in 100, or always (needs `wormhole_areas`) |
 | `arena_wormhole` | on | While the Scion fight's barrier is up, shut any wormhole in or next to the arena, and the one it leads to (acts while the game runs, on old saves too) |
 | `spread_nests` | on | Move goose nests that have another nest or a MacTusk camp within 40 tiles, and up to two more, to the parts of the mainland with no landmark, camp or nest |
+| `tusk_overpopulation` | 1 in 100 | Every MacTusk camp on the mainland becomes a village of five camps: never, 1 world in 100, or always |
 | `swamp_zones` | on | Rearrange the swamp's own things into an edge of trees and bushes, a middle of merm and spider groups and a centre of tentacles and reeds |
 | `tumbleweed_min` | 5 | A world with fewer tumbleweed spawners than this gets more, in the Dragonfly's desert: the game's count, 4, 5, 6 or 8 |
 | `roads` | one of three | `mix`: joined (50 worlds in 100), rings (30) or the game's own roads (20), picked by the world's seed. Or one of `joined`, `rings`, off (the game's own) for every world |
@@ -87,7 +90,7 @@ A piece that doesn't fit, or fails to place, is left to vanilla. A world whose o
 
 | To | Run |
 |---|---|
-| Test | `test/gen.sh` then `test/check.py` (needs a local dedicated server; see [test/](test)). `lua5.1 test/land_offline.lua <save>` runs the land placement (roads, swamp zones, wormholes, nests) on a saved world without the game and checks the result (the island wormhole against the game's own scripts, when their folder is there); `lua5.1 test/arena_wormhole_offline.lua` checks the Scion fight wormhole with the game's own teleporter and arena code |
+| Test | `test/gen.sh` then `test/check.py` (needs a local dedicated server; see [test/](test)). `lua5.1 test/land_offline.lua <save>` runs the land placement (roads, swamp zones, the MacTusk meme, wormholes, nests) on a saved world without the game and checks the result (the island wormhole against the game's own scripts, when their folder is there); `lua5.1 test/arena_wormhole_offline.lua` checks the Scion fight wormhole with the game's own teleporter and arena code |
 | Build an upload | `tools/pack.sh`, upload `build/world-layout/` with `preview.png` as the Workshop preview, then `tools/pack.sh --record test` (or `live`) |
 
 Workshop item ids are in `workshop.ids`, every upload in `releases.txt`.

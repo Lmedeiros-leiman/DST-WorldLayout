@@ -88,6 +88,17 @@ configuration_options = {
         default = 1,
     },
     {
+        name = "tusk_overpopulation",
+        label = "Rare MacTusk overpopulation",
+        hover = "In a few worlds, every MacTusk camp becomes a village of five camps packed together, so a world with 3 camps has 15.",
+        options = {
+            { description = "Never", data = 0 },
+            { description = "1 world in 100", data = 1 },
+            { description = "Always", data = 100 },
+        },
+        default = 1,
+    },
+    {
         name = "arena_wormhole",
         label = "Wormhole shuts in the Scion fight",
         hover = "While Wagstaff's Celestial Scion fight holds players in its arena, a wormhole in or next to the arena shuts, and so does the one it leads to. Only the rare island wormhole on Pearl's island can stand there.",
