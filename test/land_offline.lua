@@ -551,7 +551,6 @@ do
         check(were == mainland, "the pass counts %d camps on the mainland, the world has %d", were, mainland)
         check(now == were * 5 - missing and #camps - #camps_before == now - were, "the pass says %d camps became %d (%d without a place), the world has %d more than before", were, now, missing, #camps - #camps_before)
         check(now > were, "MacTusk overpopulation added no camp")
-        local portal = ents.multiplayer_portal and ents.multiplayer_portal[1]
         local standing = {}
         for _, list in pairs(ents) do
             for _, e in ipairs(list) do
@@ -590,10 +589,6 @@ do
                         near = math.min(near, d)
                         check(d >= 2, "new MacTusk camp at %d,%d is %.1f tiles from another camp", x, y, d)
                     end
-                end
-                if portal then
-                    local px, py = tile_of(portal)
-                    check((px - x) ^ 2 + (py - y) ^ 2 >= 20 * 20, "new MacTusk camp at %d,%d is %.1f tiles from the spawn portal", x, y, math.sqrt((px - x) ^ 2 + (py - y) ^ 2))
                 end
             end
         end

@@ -92,7 +92,6 @@ local TUSK_TIMES = 5         -- camps afterwards for each camp the game made
 local TUSK_NEAR = { 2, 4 }   -- tiles from the game's camp to a new one
 local TUSK_WIDE = 8          -- and this far when there is no room that close
 local TUSK_APART = 2         -- tiles between two camps: an igloo is 1.5 tiles wide, so one can walk between them
-local TUSK_PORTAL = 20       -- tiles from the spawn portal: no new camp nearer
 local LATER_CLEAR = 6      -- world units from the island wormhole to the edge of anything the game builds on an island later
 local NEST_GAP = { 40, 30, 20 }  -- tiles: a nest with another nest or a MacTusk camp nearer than the first moves; where it
                                  -- goes it keeps the first from them all, or the next when there is no such place
@@ -1743,8 +1742,8 @@ end
 -- MacTusk overpopulation: TUSK_TIMES - 1 new camps packed around every camp the game made, each on a
 -- free mainland tile of a room's own ground (not a set piece's) that can be walked to from the
 -- camp, 2 tiles off the water, with no wormhole marker on it or beside it, TUSK_APART from every
--- other camp (one on an island too) and TUSK_PORTAL from the spawn portal. Of such tiles the first
--- kind that exists is used, one at random:
+-- other camp (one on an island too). Of such tiles the first kind that exists is used, one at
+-- random:
 --   1 to 3  TUSK_NEAR tiles from the camp, off the roads' strip, with on the 8 tiles around it
 --           nothing, then only plants and loose things, then anything the rooms put there
 --   4       the same distance, a tile off the road's line (a camp beside a road has little else)
@@ -1760,7 +1759,7 @@ local function plan_tusks(m, rng, markers)
         if m.pass[i] then camps[#camps + 1] = i end
     end
     if #camps == 0 then return nil, "no MacTusk camp on the mainland" end
-    local portals = m.at["multiplayer_portal"] or {}
+    if m.listed == nil then return nil, "the rooms could not be read" end   -- a set piece's ground can't be told
     local marker = {}   -- the game's wormholes, which the entity index leaves out
     for _, e in ipairs(type(markers) == "table" and markers or {}) do
         marker[math.floor(e.z / 4 + m.h / 2 + 0.5) * w + math.floor(e.x / 4 + w / 2 + 0.5)] = true
@@ -1777,8 +1776,7 @@ local function plan_tusks(m, rng, markers)
                     local d = dx * dx + dy * dy
                     if x >= 1 and x < w - 1 and y >= 1 and y < m.h - 1 and d >= TUSK_NEAR[1] * TUSK_NEAR[1] and d <= reach * reach then
                         local i = y * w + x
-                        local ok = near[i] ~= nil and (m.coast[i] or 0) >= 2 and not m.road_line[i] and not m.any[i]
-                            and (m.listed == nil or m.listed[i])
+                        local ok = near[i] ~= nil and (m.coast[i] or 0) >= 2 and not m.road_line[i] and not m.any[i] and m.listed[i]
                         local around = 1
                         for ey = -1, 1 do
                             for ex = -1, 1 do
@@ -1793,7 +1791,6 @@ local function plan_tusks(m, rng, markers)
                         end
                         if ok and around == 3 then
                             -- bare ground off the rooms' lists is a set piece's: none within 2 tiles
-                            ok = m.listed ~= nil
                             for ey = -2, 2 do
                                 for ex = -2, 2 do
                                     local j = i + ey * w + ex
@@ -1802,7 +1799,6 @@ local function plan_tusks(m, rng, markers)
                             end
                         end
                         for _, o in ipairs(all) do ok = ok and dist2(m, i, o) >= TUSK_APART * TUSK_APART end
-                        for _, o in ipairs(portals) do ok = ok and dist2(m, i, o) >= TUSK_PORTAL * TUSK_PORTAL end
                         if ok then
                             local kind
                             if d <= TUSK_NEAR[2] * TUSK_NEAR[2] then
