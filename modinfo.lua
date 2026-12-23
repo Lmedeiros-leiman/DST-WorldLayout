@@ -118,6 +118,19 @@ configuration_options = {
         default = true,
     },
     {
+        name = "tumbleweed_min",
+        label = "Tumbleweed spawners, at least",
+        hover = "The game scatters tumbleweed spawners over the Dragonfly's desert by chance, 2 to 16 a world, each keeping 4 to 7 tumbleweeds. A world with fewer than this gets more, in the same kinds of room. A world set to more, fewer or no tumbleweeds is left alone.",
+        options = {
+            { description = "The game's count", data = 0 },
+            { description = "4", data = 4 },
+            { description = "5", data = 5 },
+            { description = "6", data = 6 },
+            { description = "8", data = 8 },
+        },
+        default = 5,
+    },
+    {
         name = "roads",
         label = "Roads",
         hover = "How the world's roads are drawn. Plants standing on a road are removed, and areas the game keeps roads out of, like the Oasis desert, stay without.",

@@ -50,7 +50,8 @@ local NESTS = GetModConfigData("spread_nests")
 local SWAMP = GetModConfigData("swamp_zones")
 local DEBUG = GetModConfigData("debug_map")
 local ROAD = GetModConfigData("roads")
-if not (WORMHOLES or NESTS or SWAMP or ROAD) then
+local TUMBLE = GetModConfigData("tumbleweed_min") or 0   -- tumbleweed spawners a world has at the least; 0: as the game made it
+if not (WORMHOLES or NESTS or SWAMP or ROAD or TUMBLE > 0) then
     return
 end
 -- The game loads map/network (the Graph class) only when generation starts, after mods.
@@ -115,6 +116,11 @@ local BAN = 15             -- tiles around such a centre that the next try leave
 local SNAP = 6             -- tiles: an entity standing on water counts from the land this close to it
 
 -- The swamp's zones
+-- Tumbleweed spawners: map/rooms/forest/DLCrooms.lua gives them to these rooms of the Dragonfly's desert (the task
+-- "Badlands"), by chance: 2 to 16 a world on 42 worlds, half of them with 6 or fewer. Each keeps 4 to 7 tumbleweeds.
+local TUMBLE_TASK = "Badlands"
+local TUMBLE_ROOMS = { BGBadlands = true, Badlands = true, BuzzardyBadlands = true }
+local TUMBLE_GAP = 12      -- tiles from an added spawner to every other, where the desert has the room
 local SWAMP_TASK = "Squeltch"   -- the swamp is this task (map/tasks/forest.lua); its rooms are all marsh turf
 -- what is rearranged: everything else in the swamp stays where it is
 local SWAMP_THINGS = { "marsh_tree", "marsh_bush", "tentacle", "reeds", "pond_mos", "mermhouse", "spiderden" }
@@ -323,7 +329,8 @@ end
 local function read_biomes(m, root)
     local w, h = m.w, m.h
     local biome, keys, names, count, mapped = {}, {}, {}, 0, 0
-    local listed = {}
+    local listed, room = {}, {}
+    m.room = room   -- the name of the room that lists a tile
     local ok, err = G.pcall(function()
         local ws = G.WorldSim
         for id in pairs(root:GetNodes(true)) do
@@ -339,6 +346,7 @@ local function read_biomes(m, root)
                             if biome[i] == nil then mapped = mapped + 1 end
                             biome[i] = keys[task]
                             listed[i] = true
+                            room[i] = tostring(id):match("([^:]*)$")
                         end
                     end
                 end
@@ -1728,6 +1736,51 @@ local new_roads = nil   -- the roads for the save, from the land pass of the wor
 -- is planned around them, and nothing can fail when the save is written. (The game gives the land pass and the
 -- save the same width and height: map/forest_map.lua.)
 local new_saved = nil
+-- What the world's own setting says about a thing ("tumbleweed": never, rare, default, often, always), or nil.
+local function world_setting(name)
+    local ok, v = G.pcall(function() return G.json.decode(G.GEN_PARAMETERS).level_data.overrides[name] end)
+    return ok and v or nil
+end
+
+-- The tiles for the spawners a world is short of TUMBLE: in the rooms the game puts them in, on bare land a tile
+-- from the water, off the roads and off the spots the wormholes and nests took. One by chance among the tiles
+-- TUMBLE_GAP from every spawner; when there is none, the tile farthest from them. Returns the tiles and how near
+-- the nearest of them came to another spawner, or nil and why.
+local function plan_tumbleweeds(m, entities, rng)
+    local w = m.w
+    local have = {}
+    for _, e in ipairs(entities["tumbleweedspawner"]) do
+        if type(e) == "table" and e.x and e.z then
+            have[#have + 1] = { math.floor(e.x / 4 + w / 2 + 0.5), math.floor(e.z / 4 + m.h / 2 + 0.5) }
+        end
+    end
+    local spots = {}
+    for i = 0, m.N - 1 do
+        if m.pass[i] and TUMBLE_ROOMS[m.room[i] or ""] and m.biome_names[m.biome[i]] == TUMBLE_TASK
+            and not m.taken[i] and not m.hard[i] and not m.road[i]
+            and square(m, i, 1, function(j) return m.pass[j] end) then spots[#spots + 1] = i end
+    end
+    if #spots == 0 then return nil, "no free tile in the desert rooms that have them" end
+    local new, nearest = {}, math.huge
+    while #have < TUMBLE do
+        local pool, best, bd = {}, nil, nil
+        for _, i in ipairs(spots) do
+            local x, y = i % w, math.floor(i / w)
+            local d = math.huge
+            for _, o in ipairs(have) do d = math.min(d, (o[1] - x) ^ 2 + (o[2] - y) ^ 2) end
+            if d >= TUMBLE_GAP * TUMBLE_GAP then pool[#pool + 1] = i end
+            if bd == nil or d > bd then best, bd = i, d end
+        end
+        local pick = #pool > 0 and pool[rng(#pool)] or best
+        if bd < 4 then break end   -- nothing left but tiles beside a spawner
+        local x, y = pick % w, math.floor(pick / w)
+        for _, o in ipairs(have) do nearest = math.min(nearest, math.sqrt((o[1] - x) ^ 2 + (o[2] - y) ^ 2)) end
+        new[#new + 1] = pick
+        have[#have + 1] = { x, y }
+    end
+    return new, nearest
+end
+
 local function for_save(m, lines)
     return ROADS.to_save({ width = m.w, height = m.h }, lines)
 end
@@ -1827,7 +1880,17 @@ local function land_pass(root, entities, width, height)
     local do_wormholes = WORMHOLES and type(markers) == "table" and #markers >= 2
     local do_nests = NESTS and type(entities["moose_nesting_ground"]) == "table"
     local do_roads = ROAD and STYLE ~= "vanilla"
-    if not (do_wormholes or do_nests or SWAMP or do_roads) then return end
+    -- a world with no tumbleweed spawner has no desert for them or is set to have none: it gets none
+    local spawners = entities["tumbleweedspawner"]
+    local do_tumble = TUMBLE > 0 and type(spawners) == "table" and #spawners > 0 and #spawners < TUMBLE
+    if do_tumble then
+        local set = world_setting("tumbleweed")
+        if set ~= nil and set ~= "default" then
+            log("tumbleweed spawners: %d, left so: the world is set to \"%s\" tumbleweeds", #spawners, tostring(set))
+            do_tumble = false
+        end
+    end
+    if not (do_wormholes or do_nests or SWAMP or do_roads or do_tumble) then return end
 
     local t0 = G.os and G.os.clock and G.os.clock() or nil
     local m = read_map(entities, width, height)
@@ -1843,7 +1906,7 @@ local function land_pass(root, entities, width, height)
     if m.main == 0 then return end
     local lines = read_roads(m)
     read_biomes(m, root)
-    log("options: wormhole_areas=%s island_wormhole=%s spread_nests=%s swamp_zones=%s roads=%s; %d road points, %s", tostring(WORMHOLES), tostring(ISLAND), tostring(NESTS), tostring(SWAMP), ROAD and STYLE or "false", m.road_points, m.biome_note)
+    log("options: wormhole_areas=%s island_wormhole=%s spread_nests=%s swamp_zones=%s tumbleweed_min=%s roads=%s; %d road points, %s", tostring(WORMHOLES), tostring(ISLAND), tostring(NESTS), tostring(SWAMP), tostring(TUMBLE), ROAD and STYLE or "false", m.road_points, m.biome_note)
 
     -- The roads first, then the swamp, whose things keep off them and whose way through follows
     -- them; the rest is planned around where its dangers end up.
@@ -1968,6 +2031,26 @@ local function land_pass(root, entities, width, height)
         else
             log("error in the goose nest plan, nests left where they were: %s", tostring(moves))
             for k = #m.cleared, before + 1, -1 do m.cleared[k] = nil end
+        end
+    end
+
+    if do_tumble then
+        local rng_t = make_rng(seed + 32452843)
+        local ok, new, near = G.pcall(plan_tumbleweeds, m, entities, rng_t)
+        if ok and new ~= nil then
+            local before = #spawners
+            for _, i in ipairs(new) do
+                -- within a tile as the game puts a room's things: up to 1 unit off its centre
+                local x, z = world_xz(m, i)
+                spawners[#spawners + 1] = { x = math.floor((x + rng_t() * 2 - 1) * 100) / 100, z = math.floor((z + rng_t() * 2 - 1) * 100) / 100 }
+            end
+            log("tumbleweed spawners: the game placed %d, %d added in the Dragonfly's desert to make %d%s", before, #new, #spawners,
+                #new > 0 and string.format(", the nearest %d tiles from another", math.floor(near)) or "")
+            if #spawners < TUMBLE then log("tumbleweed spawners: no room for more than %d", #spawners) end
+        elseif ok then
+            log("tumbleweed spawners: %d, none added (%s)", #spawners, tostring(near))
+        else
+            log("error in the tumbleweed plan, the game's %d spawners stay as they are: %s", #spawners, tostring(new))
         end
     end
 

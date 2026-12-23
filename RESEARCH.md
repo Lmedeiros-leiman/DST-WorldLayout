@@ -412,6 +412,29 @@ Tests, 42 saved worlds, 9 option sets, 378 runs: all pass.
 - Local dedicated server, build 768999: one world with `roads = "rings"` (3 closed roads saved, a road by the portal) and one with `roads = "joined"` (23 roads saved, 2 pieces). No Lua error in either, both saved through the list made at plan time, and the offline test passes on both saves.
 - Planted fault, 8 saves, on the first biome loops: loops allowed out of their biome and onto its edge. Caught on all 8.
 
+## Tumbleweed spawners: `land.lua`
+
+Asked for by the owner: a world with 2 spawners felt stingy.
+
+### What the game does
+
+- `map/rooms/forest/DLCrooms.lua` lists `tumbleweedspawner` among the things scattered over four rooms: `BGBadlands` (weight .05), `Badlands` (.1), `BuzzardyBadlands` (.1) and `Lightning` (.1, a room no task of the forest uses). The first three are rooms of the task `Badlands`, the Dragonfly's desert. `DragonflyArena`, `HoundyBadlands` and `BarePlain` have none, and neither has any room of the Oasis desert (`Lightning Bluff`).
+- `prefabs/tumbleweedspawner.lua`: a spawner keeps 4 to 7 tumbleweeds (rolled once, saved), lets them all out when the world starts, grows one back every 1.5 days and lets it out on its own period of 0.5 to 3 days, off screen too.
+- On 42 saved worlds: 2 to 16 spawners a world, median 6.5 (2 in 3 worlds, 3 in 2, 4 in 3, 5 in 6). 57% stand in `BGBadlands`, 29% in `BuzzardyBadlands`, 13% in `Badlands`. The nearest to the Dragonfly is 9 to 45 tiles from it, median 18.
+- The world's own setting (`tumbleweed`: never, rare, default, often, always) is applied after the land pass runs: on a world set to rare the pass saw 5 spawners and the save holds 3. So the pass reads the setting from `GEN_PARAMETERS` and leaves a world alone when it is not the default.
+
+### Rules
+
+- Option `tumbleweed_min`, 5 by default (0: the game's count; 4, 5, 6, 8). A world with at least one spawner and fewer than that gets more, up to it. A world with none gets none: it has no desert for them or is set to never.
+- Where: a tile a `BGBadlands`, `Badlands` or `BuzzardyBadlands` room of the task `Badlands` still lists (so nothing stands on it and no set piece took it), with land on all eight sides, off the roads and off the spots the wormholes and goose nests took. It runs after those, so it needs none of their ground.
+- One by chance among the tiles 12 from every spawner, the game's and the new; with no such tile, the tile farthest from them; none nearer than 2 tiles. The game's spawners are not moved.
+
+### Test results
+
+- Offline, 42 saved worlds: the 9 option sets with the default of 5, and `tumbleweed_min` 0 and 8 (8 also with every other land option off): 504 runs, all pass. With 5, 8 worlds get 1 to 3 more; with 8, 24 worlds get 1 to 6 more. No added spawner nearer than 12 tiles to another, none short of the count.
+- The test checks, with its own reading of the save's rooms: the game's spawners are the same records in the same places; the count is the option's or the pass said why not; each new one stands in one of the three rooms of `Badlands`, on a tile that held nothing, with land all round; and the nearest distance the pass logs is the one the test measures.
+- Real dedicated server, build 768999: two worlds with the option at 8 (the game placed 2 and 5; the saves hold 8 and 8, in those rooms), one world set to rare tumbleweeds (left alone, and said so). No Lua error.
+
 ## Plan: reject bad layouts
 
 A server-side world-gen mod that scores each generated layout and rerolls bad ones. Vanilla content stays as it is; the mod only filters.
