@@ -377,6 +377,27 @@ Going back to the game's roads happens before anything else is placed. The one l
 
 `spine`, `ring` and `sparse` drop the parts of the mainland they cannot reach, so they are always one piece.
 
+### Rings, and one of three per world
+
+Asked for on 2026-12-23: a world picks one of three kinds of roads, "joined where the road kinda goes everywhere", "a sparse with disconnected self contained rings", and the game's own roads as the odd one. The option `roads` is `mix` by default: `ROAD_MIX` in `land.lua` holds the three, and the world's seed picks one with equal chances. `ROAD_STYLE` still overrides it.
+
+`rings` (`draw_rings` in `roads.lua`):
+
+- The first ring has the tile beside the spawn portal as one of its points, its middle on the side with the most land. When that has no way out, any ring that comes within 6 tiles of the portal. When none fits, the world has no ring there and the log says so: a road led to the portal would join the rings to something.
+- Then one round the Pig King, then round the landmark farthest from the rings so far, then round open ground at least 6 tiles from the coast.
+- Sizes 22, 17, 13 and 10 tiles from middle to road, starting at one of the first three by the seed and going down until one fits. 4 to 6 rings by the seed, fewer when the land runs out.
+- Each ring is drawn alone and keeps 8 tiles off the others. One whose inside is under 240 tiles is not drawn: a ring squeezed between things came out thinner than the 200 tiles the loop check counts as a loop.
+- The steps that cross, mend and cut loops in the other styles are skipped, and no road is led to the wormhole areas.
+
+A third kind was tried and dropped: `tidied`, the game's roads with loops cut and zigzags straightened but nothing joined. In 9 of 42 worlds the tidying took away the stretch nearest the portal (4 to 13 tiles became 16 to 40), so it needed a new road to the portal, and the game's own roads were asked for instead.
+
+Tests, 42 saved worlds:
+
+- `style=rings`: 41 pass. Rings per world: 4 in 20, 5 in 17, 6 in 5. Road length 323 to 745 tiles, median 467 (the game's: 1294). 3 worlds have no ring by the portal. The one failure is the Uncompromising Mode world where `ring` also fails: a ring clips 4 tiles of a Moon Island room on the mainland.
+- `roads=mix` with the save's seed and with `seed=5`: 84 of 84 pass. Defaults of the test (joined): 42 of 42.
+- The road step takes 0.3 to 0.6 s of a 5 to 7 s land pass (8 runs at once).
+- The test checks for rings: every road closed, as many pieces as roads, no two within 5 tiles, as many loops of 200 tiles or more as roads, and a road within 6.75 tiles of the portal unless the pass said there is none.
+
 ### Test results
 
 - `joined` on 42 saved worlds, before and after: pieces 8 to 2 (8 worlds with 1, 18 with 2, 10 with 3, 6 with 4); the biggest piece holds 36% of the road before and 90% after; ends that join nothing 73% (1044 of 1422) to 53% (658 of 1238); loops round 15 to 200 tiles 189 to 5; roads more than three times longer than the straight line 26% to 2%; portal within 10 tiles of a road in 83% of worlds to all. 165 of 168 wormhole areas have a road within 8.75 tiles; the other 3 have no open ground to them. No world kept the game's roads. 60% of the game's road is kept within half a tile.

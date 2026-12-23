@@ -32,6 +32,8 @@ ROADS.STYLES = {
     ring = { shape = "ring", branch = 90, lead = 40, clear = true },
     -- none of the game's roads: the portal, the Pig King and the landmarks nearest to them
     sparse = { shape = "sparse", clear = true },
+    -- none of the game's roads: a few closed loops that touch nothing, one of them past the spawn portal when it has room
+    rings = { shape = "rings", clear = true },
 }
 
 local LOOP_AREA = 200      -- tiles: a loop round less land than this is cut
@@ -52,6 +54,10 @@ local SPARSE_MARKS = 3     -- landmarks the sparse style goes to besides the por
 local RING_R = { 60, 50, 42, 34, 27, 21 }   -- tiles from the middle to the ring, the first that fits
 local RING_LEGS = 10       -- points the ring is drawn through
 local RING_LONG = 2.6      -- a leg of the ring may be this many times the straight line
+local RINGS_R = { 22, 17, 13, 10 }   -- tiles from the middle of one of the separate rings to its road
+local RINGS_MOST = { 4, 6 }   -- of them in a world, at most: between these
+local RINGS_GAP = 8        -- tiles between two of them, at least
+local RINGS_LAND = 240     -- tiles of land inside one, at least: a ring squeezed thinner is not drawn
 local AREA_NEAR = 8        -- tiles from a road to the nearest wormhole of an area
 local WORM_KEEP = 3        -- tiles around a wormhole a new road keeps off (the wormhole rule asks for 2)
 local JOIN_ELSEWHERE = 14  -- tiles longer a way may be to start from a road's loose end and not from its middle
@@ -1250,36 +1256,158 @@ local function only_piece(g, v)
 end
 
 -- a closed road round tile c at about r tiles, or nil. Every leg goes over ground no other leg took.
-local function draw_ring(m, c, r, open)
+-- shut: tiles it keeps off. legs: points it is drawn through. through: a tile its last point is, r from c.
+local function draw_ring(m, cx, cy, r, open, shut, legs, through)
     local w = m.w
     local g = { V = {}, E = {}, w = m.w, h = m.h }
     local pts = {}
-    for k = 1, RING_LEGS do
-        local a = 2 * math.pi * k / RING_LEGS
-        local x, y = floor(c % w + r * math.cos(a) + 0.5), floor(floor(c / w) + r * math.sin(a) + 0.5)
+    legs = legs or RING_LEGS
+    local turn = through and math.atan2(floor(through / w) - cy, through % w - cx) or 0
+    for k = 1, legs do
+        local a = turn + 2 * math.pi * k / legs
+        local x, y = floor(cx + r * math.cos(a) + 0.5), floor(cy + r * math.sin(a) + 0.5)
         local best, bd
         local R = floor(r / 3)
         for dy = -R, R do
             for dx = -R, R do
                 local nx, ny = x + dx, y + dy
-                local s = nx >= 0 and nx < w and open[ny * w + nx]
+                local i = ny * w + nx
+                local s = nx >= 0 and nx < w and open[i] and not (shut and shut[i])
                 local d = dx * dx + dy * dy
-                if s and m.coast[ny * w + nx] >= 3 and (bd == nil or d < bd) then best, bd = ny * w + nx, d end
+                if s and m.coast[i] >= 3 and (bd == nil or d < bd) then best, bd = i, d end
             end
         end
+        if k == legs and through then best = through end
         if best == nil then return nil end
         pts[k] = vertex(g, best % w, floor(best / w))
     end
-    for k = 1, RING_LEGS do
-        local a, b = pts[k], pts[k % RING_LEGS + 1]
+    for k = 1, legs do
+        local a, b = pts[k], pts[k % legs + 1]
         local on = raster(m, g)
         if dist(g, a, b) < 3 then return nil end
-        local way = detour(m, g, a, b, on, max(dist(g, a, b), 2 * r * math.sin(math.pi / RING_LEGS)) * RING_LONG, nil, floor(r / 2))
+        local way = detour(m, g, a, b, on, max(dist(g, a, b), 2 * r * math.sin(math.pi / legs)) * RING_LONG, shut, floor(r / 2))
         if way == nil then return nil end
         lay(g, a, b, way, 3)
     end
     live(g)
     return g
+end
+
+-- the land inside a closed road, in tiles, less the road's own
+local function inside(ring)
+    local v, from, sum, len = 1, nil, 0, 0
+    repeat
+        local e = ring.V[v].e[1] ~= from and ring.V[v].e[1] or ring.V[v].e[2]
+        local o = other(e, v)
+        sum = sum + ring.V[v].x * ring.V[o].y - ring.V[o].x * ring.V[v].y
+        len = len + dist(ring, v, o)
+        v, from = o, e
+    until v == 1
+    return abs(sum) / 2 - len / 2
+end
+
+-- A few closed roads, each on its own: the first past the spawn portal, one round the Pig King, the others
+-- round the landmarks farthest from the rings there are, then round open ground. Returns the network and
+-- how many, or nil.
+local function draw_rings(m, open, first, portal, landmarks, rng)
+    local w = m.w
+    local g = { V = {}, E = {}, w = m.w, h = m.h }
+    local shut, rings = {}, {}
+    local function take(ring, x, y, r)
+        local at = {}
+        for _, p in ipairs(ring.V) do at[#at + 1] = vertex(g, p.x, p.y) end
+        for _, e in ipairs(ring.E) do connect(g, at[e.a], at[e.b], 3, true) end
+        for i in pairs(raster(m, ring)) do
+            for dy = -RINGS_GAP, RINGS_GAP do
+                for dx = -RINGS_GAP, RINGS_GAP do shut[i + dy * w + dx] = true end
+            end
+        end
+        rings[#rings + 1] = { x, y, r }
+    end
+    -- room for a ring of r tiles round x,y: off the other rings
+    local function room(x, y, r)
+        local near = huge
+        for _, o in ipairs(rings) do
+            near = min(near, sqrt((o[1] - x) ^ 2 + (o[2] - y) ^ 2) - o[3] - r)
+        end
+        return near >= RINGS_GAP + 2, near
+    end
+    local function sizes()
+        local from = rng and floor(rng() * (#RINGS_R - 1)) + 1 or 1
+        local out = {}
+        for k = from, #RINGS_R do out[#out + 1] = RINGS_R[k] end
+        return out
+    end
+    -- past the portal: its middle on the side with the most land round it
+    do
+        local px, py = first % w, floor(first / w)
+        local done = false
+        for _, r in ipairs(sizes()) do
+            local sides = {}
+            for k = 0, 11 do
+                local a = 2 * math.pi * k / 12
+                local x, y = floor(px + r * math.cos(a) + 0.5), floor(py + r * math.sin(a) + 0.5)
+                local i = y * w + x
+                if x >= 0 and x < w and y >= 0 and y < m.h and m.pass[i] then sides[#sides + 1] = { x, y, m.coast[i], k } end
+            end
+            table.sort(sides, function(a, b)
+                if a[3] ~= b[3] then return a[3] > b[3] end
+                return a[4] < b[4]
+            end)
+            for k = 1, #sides do
+                local ring = draw_ring(m, sides[k][1], sides[k][2], r, open, nil, max(6, floor(r * 0.55)), first)
+                if ring ~= nil and inside(ring) >= RINGS_LAND then take(ring, sides[k][1], sides[k][2], r); done = true; break end
+            end
+            if done then break end
+        end
+        -- no room for one through that tile: any ring that comes by the portal
+        for _, r in ipairs(not done and RINGS_R or {}) do
+            for k = 0, 11 do
+                local a = 2 * math.pi * k / 12
+                local x, y = floor(portal % w + (r - 2) * math.cos(a) + 0.5), floor(floor(portal / w) + (r - 2) * math.sin(a) + 0.5)
+                local ring = x >= 0 and x < w and y >= 0 and y < m.h and draw_ring(m, x, y, r, open, nil, max(6, floor(r * 0.55)))
+                if ring and inside(ring) >= RINGS_LAND and road_near(raster(m, ring), w, portal, PORTAL_NEAR) < huge then
+                    take(ring, x, y, r); done = true; break
+                end
+            end
+            if done then break end
+        end
+    end
+    -- round the landmarks: the Pig King first, then the one farthest from the rings so far
+    local spots = {}
+    for _, goal in ipairs(landmarks) do
+        if goal[1] ~= "multiplayer_portal" then spots[#spots + 1] = { goal[4] % w, floor(goal[4] / w), goal[1] == "pigking" } end
+    end
+    for y = 0, m.h - 1, 6 do
+        for x = 0, w - 1, 6 do
+            if open[y * w + x] and m.coast[y * w + x] >= 6 then spots[#spots + 1] = { x, y, false, true } end
+        end
+    end
+    local most = RINGS_MOST[1] + (rng and floor(rng() * (RINGS_MOST[2] - RINGS_MOST[1] + 1)) or 0)
+    local tried = {}
+    while #rings < most do
+        local best, bn
+        for k, s in ipairs(spots) do
+            local fits, near = room(s[1], s[2], RINGS_R[#RINGS_R])
+            if fits and not tried[k] then
+                -- the Pig King before the other landmarks, those before open ground
+                local n = near + (s[3] and 2000 or s[4] and 0 or 1000)
+                if bn == nil or n > bn then best, bn = k, n end
+            end
+        end
+        if best == nil then break end
+        tried[best] = true
+        local s = spots[best]
+        for _, r in ipairs(sizes()) do
+            if room(s[1], s[2], r) then
+                local ring = draw_ring(m, s[1], s[2], r, open, shut, max(6, floor(r * 0.55)))
+                if ring ~= nil and inside(ring) >= RINGS_LAND then take(ring, s[1], s[2], r); break end
+            end
+        end
+    end
+    if #rings == 0 then return nil end
+    live(g)
+    return g, #rings
 end
 
 -- the biggest ring there is room for, round one of the tiles nearest to the middle of the mainland, on ground
@@ -1303,14 +1431,14 @@ local function find_ring(m, open)
     end)
     for _, r in ipairs(RING_R) do
         for k = 1, min(#middles, 40) do
-            local g = draw_ring(m, middles[k][1], r, open)
+            local g = draw_ring(m, middles[k][1] % w, floor(middles[k][1] / w), r, open)
             if g ~= nil then return g, r end
         end
     end
 end
 
 -- Gives the network one of the other shapes. Returns it and a note for the log, or nil and why not.
-local function shape(m, g, landmarks, portal)
+local function shape(m, g, landmarks, portal, rng)
     local style, w = m.style, m.w
     if portal == nil or not m.pass[portal] then return nil, "no spawn portal on the mainland" end
     local first = mark_goals(m, { { "multiplayer_portal", "spawnpoint_master" } }, portal)
@@ -1338,6 +1466,15 @@ local function shape(m, g, landmarks, portal)
             if reached[k] and #g.V[reached[k]].e > 0 then names[#names + 1] = goals[k][1] end
         end
         return g, "from the spawn portal to " .. table.concat(names, ", ")
+    end
+    if style.shape == "rings" then
+        local n
+        g, n = draw_rings(m, reach, first[1][2][1][1], portal, mark_goals(m, landmarks, portal), rng)
+        if g == nil then return nil, "no room for a ring" end
+        local note = string.format("%d rings, %d tiles of road", n, total(g))
+        -- a portal on a strip of land too thin for a ring has none: a road to it would join the rings to something
+        if road_near(raster(m, g), w, portal, PORTAL_NEAR) == huge then note = note .. ", none by the spawn portal (no room)" end
+        return g, note
     end
     local note
     if style.shape == "spine" then
@@ -1444,17 +1581,19 @@ function ROADS.plan(m, entities, root, lines, clutter, rng, landmarks)
         s.loops = s.loops + cut_loops(g)
     end
     if style.shape then
-        g, s.shape = shape(m, g, landmarks, ((m.at["multiplayer_portal"] or m.at["spawnpoint_master"] or {}))[1])
+        g, s.shape = shape(m, g, landmarks, ((m.at["multiplayer_portal"] or m.at["spawnpoint_master"] or {}))[1], rng)
         if g == nil then return nil, s.shape end
-        cross(g)
-        hairpins(m, g)
-        touch(m, g)
-        cross(g)
-        cut_loops(g)
+        if style.shape ~= "rings" then   -- a ring stays as it was drawn: closed, and apart from the others
+            cross(g)
+            hairpins(m, g)
+            touch(m, g)
+            cross(g)
+            cut_loops(g)
+        end
     end
     -- the portal's branch can go with a loop
     local portal = ((m.at["multiplayer_portal"] or m.at["spawnpoint_master"] or {}))[1]
-    if (style.join or style.shape) and portal ~= nil and road_near(raster(m, g), m.w, portal, PORTAL_NEAR) == huge then
+    if (style.join or style.shape) and style.shape ~= "rings" and portal ~= nil and road_near(raster(m, g), m.w, portal, PORTAL_NEAR) == huge then
         join(m, g, mark_goals(m, { { "multiplayer_portal", "spawnpoint_master" } }, portal))
     end
     _, s.after = pieces(g)

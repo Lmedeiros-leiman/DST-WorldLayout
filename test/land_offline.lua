@@ -4,7 +4,8 @@
 -- pass runs, and the result is checked and printed: one "PAIR" line per wormhole pair and one
 -- "NEST" line per goose nest, in tile coordinates. Exits nonzero when a check fails.
 -- Options: wormhole_areas, island_wormhole, spread_nests, swamp_zones, roads (as in modinfo.lua), seed,
--- style=vanilla|joined|spine|ring|sparse (the road style a theme file would set; default joined).
+-- style=vanilla|joined|rings|spine|ring|sparse (the road style a theme file would set).
+-- roads=mix|joined|rings|false as the option has it (mix: joined, rings or the game's own, by the seed); true stands for joined.
 -- plant=1 makes a 6x6 square of the swamp a set piece's ground (off the rooms' lists), to check
 -- that nothing in or beside it is moved. With swamp_zones on, a swamp the pass leaves as the
 -- game made it fails the run, unless swamp_left=1 says this world's swamp is one it can't do.
@@ -20,7 +21,7 @@ local seed, plant, swamp_left, style
 for k = 2, #arg do
     local key, v = arg[k]:match("^([%w_]+)=(.*)$")
     assert(key, "bad option " .. arg[k])
-    if key == "style" then style = v elseif v == "true" then v = true elseif v == "false" then v = false else v = assert(tonumber(v), "bad value " .. arg[k]) end
+    if key == "style" then style = v elseif key == "roads" and v ~= "true" and v ~= "false" then opts.roads = v elseif v == "true" then v = true elseif v == "false" then v = false else v = assert(tonumber(v), "bad value " .. arg[k]) end
     if key == "seed" then seed = v elseif key == "plant" then plant = v elseif key == "swamp_left" then swamp_left = v elseif key == "style" then ROAD_STYLE = style else opts[key] = v end
 end
 
@@ -873,6 +874,11 @@ do
     for _, l in ipairs(lines) do kept_line = kept_line or l:match("the game's roads kept %((.*)%)") end
     local replaced = made.map.roads ~= save.map.roads
     check(same(save.map.roads, roads_before), "the game's own list of roads was changed in place")
+    if type(opts.roads) == "string" and style == nil then   -- the option names the style, or lets the seed pick
+        for _, l in ipairs(lines) do style = style or l:match("options: .- roads=(%a+);") end
+        if opts.roads == "mix" then check(style == "joined" or style == "rings" or style == "vanilla", "the mix gave style %s", tostring(style))
+        else check(style == opts.roads, "option roads=%s, the pass used %s", opts.roads, tostring(style)) end
+    end
     if not opts.roads or style == "vanilla" then
         check(not replaced and same(made.map.roads, roads_before), "roads changed with the option off or the vanilla style")
         for _, l in ipairs(lines) do check(not l:find("] roads:", 1, true), "the road step spoke with the option off: %s", l) end
@@ -1054,7 +1060,7 @@ do
         local all_on = {}
         for i in pairs(on) do all_on[#all_on + 1] = i end
         local from_roads
-        local function served(what, ends, near)
+        local function served(what, ends, near, quiet)
             local best, reachable = math.huge, false
             for _, e in ipairs(ends) do
                 local d, i = to_road(e)
@@ -1066,11 +1072,14 @@ do
                     end
                 end
             end
-            check(best <= near + 0.75 or not reachable, "%s is %.1f tiles from a road, with open ground to it", what, best)
+            check(quiet or best <= near + 0.75 or not reachable, "%s is %.1f tiles from a road, with open ground to it", what, best)
             return best
         end
         local p = (ents.multiplayer_portal or ents.spawnpoint_master or {})[1]
-        local portal_at = p and served("the spawn portal", { p }, PORTAL_NEAR) or -1
+        -- the rings style says so when no ring had room by the portal
+        local no_portal_ring = false
+        for _, l in ipairs(lines) do no_portal_ring = no_portal_ring or (l:find("rings, .- none by the spawn portal") ~= nil) end
+        local portal_at = p and served("the spawn portal", { p }, PORTAL_NEAR, no_portal_ring) or -1
         if portal == "led there" or portal == "had one" then check(portal_at <= PORTAL_NEAR + 0.75, "the pass says the portal has a road, it is %.1f tiles away", portal_at) end
         local area_at = {}
         if opts.wormhole_areas and not kept and #markers >= 2 then
@@ -1095,6 +1104,15 @@ do
         end
 
         -- loops: land shut in by road, 4 ways. A sharp corner where two roads meet shuts in a few tiles.
+        local len_game, len_new = 0, 0
+        for pass, list in ipairs({ game_roads, roads }) do
+            for _, r in ipairs(list) do
+                for k = 1, #r[2] - 1 do
+                    local d = math.sqrt((r[2][k + 1] - r[2][k]) ^ 2 + (r[3][k + 1] - r[3][k]) ^ 2)
+                    if pass == 1 then len_game = len_game + d else len_new = len_new + d end
+                end
+            end
+        end
         local small, big = 0, 0
         do
             local seen, q, k = {}, { 0 }, 1
@@ -1121,21 +1139,33 @@ do
                 end
             end
         end
-        if not joined then
+        if style == "rings" then
+            -- every road a closed one on its own, apart from the others, one of them by the portal
+            check(n_pieces == #roads, "style rings: %d roads in %d pieces", #roads, n_pieces)
+            local of, clash = {}, false
+            for k, r in ipairs(roads) do
+                local n = #r[2]
+                check(r[2][1] == r[2][n] and r[3][1] == r[3][n], "style rings: road %d is not closed", k)
+                samples(r, function(x, y)
+                    local i = tile(x, y)
+                    for dy = -5, 5 do
+                        for dx = -5, 5 do
+                            local o = of[i + dy * w + dx]
+                            if o and o ~= k and not clash then clash = true; check(false, "style rings: roads %d and %d within 5 tiles at %d,%d", o, k, i % w, math.floor(i / w)) end
+                        end
+                    end
+                end)
+                samples(r, function(x, y) of[tile(x, y)] = k end)
+            end
+            check(big >= #roads, "style rings: %d roads, %d loops round %d tiles or more", #roads, big, LOOP_AREA)
+            check(no_portal_ring == (portal_at > PORTAL_NEAR + 0.75), "style rings: the portal is %.1f tiles from a road, the pass said %s", portal_at, no_portal_ring and "none there" or "nothing")
+        elseif not joined then
             check(n_pieces == 1, "style %s in %d pieces", style, n_pieces)
             check(portal_at >= 0 and portal_at <= PORTAL_NEAR + 0.75, "style %s: the portal is %.1f tiles from a road", style, portal_at)
         end
         check(style ~= "ring" or big > 0, "style ring without a loop round %d tiles or more", LOOP_AREA)
         check(small == 0, "%d loops of road round 15 to %d tiles of land", small, LOOP_AREA * 0.8)
-        local len, len0 = 0, 0
-        for pass, list in ipairs({ game_roads, roads }) do
-            for _, r in ipairs(list) do
-                for k = 1, #r[2] - 1 do
-                    local d = math.sqrt((r[2][k + 1] - r[2][k]) ^ 2 + (r[3][k + 1] - r[3][k]) ^ 2)
-                    if pass == 1 then len0 = len0 + d else len = len + d end
-                end
-            end
-        end
+        local len, len0 = len_new, len_game
         local stay = 0
         for i in pairs(on) do if was[i] then stay = stay + 1 end end
         local n_on, n_was = 0, 0

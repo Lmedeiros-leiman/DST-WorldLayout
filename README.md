@@ -43,7 +43,9 @@ A Don't Starve Together server mod, named "Good World Gen tweaks" in game. Playe
 - The swamp is all the marsh turf joined to the swamp biome's marsh. A swamp under 600 tiles, or too narrow for three zones, is left as the game made it, and so is any swamp when the plan fails or the world's roads can't be read.
 - It runs before the wormholes and goose nests are planned, so those keep their distances from where the tentacles, merms and spiders end up.
 
-**Roads joined up** (option). The game draws about 15 separate roads in about 8 pieces, and most of their ends stop in open ground. The mod keeps the roads that work and joins the rest:
+**Roads** (option). Each world gets one of three kinds of roads, picked by its seed with equal chances: joined roads, rings, or the game's own roads untouched. The option can also fix one kind for every world.
+
+*Joined.* The game draws about 15 separate roads in about 8 pieces, and most of their ends stop in open ground. The mod keeps the roads that work and joins the rest:
 
 - The pieces are joined across biome borders into as few networks as the land allows, 2 on most worlds. Two pieces stay apart when the only land between them is ground the game keeps roads out of, or has no room for a road.
 - A road passes within about 6 tiles of the spawn portal. One passes within 8 tiles of a wormhole of each wormhole area, when there is open ground to it, and stays at least 1.5 tiles off every wormhole.
@@ -52,6 +54,10 @@ A Don't Starve Together server mod, named "Good World Gen tweaks" in game. Playe
 - Trees, grass, rocks and other common things on a road are removed. A new road goes around anything else, such as a pond, a pig house or a set piece. A few of the game's own roads still run over such a thing where there is no way around.
 - The swamp, the wormholes and the goose nests are planned after the roads and keep their distances from them.
 - When the plan fails, the world keeps the game's roads and the log says why.
+
+*Rings.* None of the game's roads are kept. The world gets 4 to 6 closed loops of wide road, 10 to 22 tiles across from middle to road, that join nothing and stay at least 8 tiles from each other. The first passes by the spawn portal, one goes round the Pig King, and the others go round the landmarks farthest from the rings already drawn, then round open ground. A ring keeps off the same ground as a joined road and holds at least 240 tiles of land. A portal on a strip of land too thin for a ring gets none. No road is led to the wormhole areas.
+
+*The game's own.* Nothing about the roads is changed.
 
 Three more road styles are in the code but have no option yet: `spine` (one main road through the mainland with short branches), `ring` (a loop round the middle with spokes) and `sparse` (portal, Pig King and the nearest landmarks). A file that runs before `land.lua` can pick one by setting `ROAD_STYLE`.
 
@@ -71,7 +77,7 @@ A piece that doesn't fit, or fails to place, is left to vanilla. A world whose o
 | `arena_wormhole` | on | While the Scion fight's barrier is up, shut any wormhole in or next to the arena, and the one it leads to (acts while the game runs, on old saves too) |
 | `spread_nests` | on | Move goose nests that have another nest or a MacTusk camp within 40 tiles, and up to two more, to the parts of the mainland with no landmark, camp or nest |
 | `swamp_zones` | on | Rearrange the swamp's own things into an edge of trees and bushes, a middle of merm and spider groups and a centre of tentacles and reeds |
-| `roads` | on | Join the game's loose roads into one network, with a road to the spawn portal and the wormhole areas |
+| `roads` | one of three | `mix`: joined, rings or the game's own roads, picked by the world's seed. Or one of `joined`, `rings`, off (the game's own) for every world |
 | `debug_map` | off | Print the tile map to the server log (for the tests) |
 
 ## Release

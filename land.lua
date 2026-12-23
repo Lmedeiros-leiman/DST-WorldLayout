@@ -62,9 +62,11 @@ if Graph == nil or Graph.SwapOutWormholeMarkers == nil then
 end
 
 modimport("roads.lua")
--- How the roads are rewritten, one of ROADS.STYLES (roads.lua). A file that sets a world's theme
--- can set ROAD_STYLE before this one is loaded.
-local STYLE = ROAD_STYLE or "joined"
+-- How the roads are rewritten, one of ROADS.STYLES (roads.lua): the option names one, or "mix", which
+-- gives each world one of ROAD_MIX by its seed. A file that sets a world's theme can set ROAD_STYLE
+-- before this one is loaded, and then that one counts.
+local ROAD_MIX = { "joined", "rings", "vanilla" }
+local STYLE = ROAD_STYLE or (type(ROAD) == "string" and ROAD ~= "mix" and ROAD) or "joined"
 
 local AREAS = 4
 -- walking tiles between two area centres; the next value is tried when four don't fit. An end
@@ -1801,6 +1803,8 @@ end
 local function land_pass(root, entities, width, height)
     new_roads = nil
     if root.wormholeprefab ~= "wormhole" then return end   -- caves link tentacle pillars: nothing of theirs is touched
+    local seed = G.tonumber(G.rawget(G, "SEED")) or 1
+    if ROAD == "mix" and ROAD_STYLE == nil then STYLE = ROAD_MIX[make_rng(seed + 49979687)(#ROAD_MIX)] end
     local markers = entities["wormhole_MARKER"]
     local do_wormholes = WORMHOLES and type(markers) == "table" and #markers >= 2
     local do_nests = NESTS and type(entities["moose_nesting_ground"]) == "table"
@@ -1822,7 +1826,6 @@ local function land_pass(root, entities, width, height)
     local lines = read_roads(m)
     read_biomes(m, root)
     log("options: wormhole_areas=%s island_wormhole=%s spread_nests=%s swamp_zones=%s roads=%s; %d road points, %s", tostring(WORMHOLES), tostring(ISLAND), tostring(NESTS), tostring(SWAMP), ROAD and STYLE or "false", m.road_points, m.biome_note)
-    local seed = G.tonumber(G.rawget(G, "SEED")) or 1
 
     -- The roads first, then the swamp, whose things keep off them and whose way through follows
     -- them; the rest is planned around where its dangers end up.

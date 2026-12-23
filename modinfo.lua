@@ -119,13 +119,15 @@ configuration_options = {
     },
     {
         name = "roads",
-        label = "Roads joined up",
-        hover = "Join the game's loose roads into one network, with a road to the spawn portal and to each wormhole area. Small loops are cut, and plants standing on a road are removed. Areas the game keeps roads out of, like the Oasis desert, stay without.",
+        label = "Roads",
+        hover = "How the world's roads are drawn. Plants standing on a road are removed, and areas the game keeps roads out of, like the Oasis desert, stay without.",
         options = {
-            { description = "Yes", data = true },
-            { description = "No", data = false },
+            { description = "One of three", data = "mix", hover = "Each world gets joined roads, rings or the game's own roads, picked by its seed." },
+            { description = "Joined", data = "joined", hover = "The game's loose roads joined into one network, with a road to the spawn portal and to each wormhole area. Small loops are cut." },
+            { description = "Rings", data = "rings", hover = "A few closed loops that touch nothing: one past the spawn portal, the others round the Pig King and other landmarks." },
+            { description = "The game's own", data = false },
         },
-        default = true,
+        default = "mix",
     },
     {
         name = "debug_map",
