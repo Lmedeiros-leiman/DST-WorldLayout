@@ -45,7 +45,7 @@ A Don't Starve Together server mod, named "Good World Gen tweaks" in game. Playe
 
 A piece that doesn't fit, or fails to place, is left to vanilla. A world whose ocean doesn't have a piece (the classic task set) doesn't get it. When the wormhole areas don't fit (too little land, no room for a wormhole), the world keeps the game's own 8 wormholes. Caves are untouched.
 
-**Rare MacTusk overpopulation** (option, one world in 100). A meme world: every MacTusk camp the game made on the mainland gets four more camps around it, so a world with 3 camps has 15 and a world with 1 has 5. A new camp stands 5 to 14 tiles from the game's camp, on ground that can be walked to from it, in the same biome when there is room, 5 tiles from every other camp, 2 tiles from water, off the roads and 20 tiles from the spawn portal. It takes an empty tile and nothing is removed for it; a camp with no such tile around it gets fewer than four, and the log says how many. Each camp sends out its own hunting party in winter, so a cluster means five parties in one place. The camps are added before the wormholes and goose nests are placed, so those keep their distance from the new camps too. Only the camp itself is copied, not what a mod puts in the camp's room.
+**Rare MacTusk overpopulation** (option, one world in 100). A meme world: every MacTusk camp the game made on the mainland becomes a village of five, so a world with 3 camps has 15 and a world with 1 has 5. The four new camps stand 2 to 4 tiles from the game's camp and 2 tiles from each other: an igloo is a tile and a half wide, so they stand shoulder to shoulder with room to walk between. Each takes an empty tile of open ground, never a set piece's, that can be walked to from the camp, 2 tiles from water and 20 from the spawn portal, and nothing is removed for it. Clear ground is taken first, then ground with trees or other things beside it; beside a road a camp may stand a tile off the road, and one with no room that close goes up to 8 tiles out. A camp with no such tile at all gets fewer than four, and the log says how many. Each camp sends out its own hunting party in winter, so a village means five parties in one place. The camps are added before the wormholes and goose nests are placed, so those keep their distance from the new camps too. Only the camp itself is copied, not what a mod puts in the camp's room.
 
 ## Options
 
@@ -60,7 +60,7 @@ A piece that doesn't fit, or fails to place, is left to vanilla. A world whose o
 | `island_wormhole` | 1 in 100 | One wormhole leads to an ocean island: never, 1 world in 100, or always (needs `wormhole_areas`) |
 | `arena_wormhole` | on | While the Scion fight's barrier is up, shut any wormhole in or next to the arena, and the one it leads to (acts while the game runs, on old saves too) |
 | `spread_nests` | on | Move goose nests that have another nest or a MacTusk camp within 40 tiles, and up to two more, to the parts of the mainland with no landmark, camp or nest |
-| `tusk_overpopulation` | 1 in 100 | Four more MacTusk camps around every camp on the mainland: never, 1 world in 100, or always |
+| `tusk_overpopulation` | 1 in 100 | Every MacTusk camp on the mainland becomes a village of five camps: never, 1 world in 100, or always |
 | `swamp_zones` | on | Rearrange the swamp's own things into an edge of trees and bushes, a middle of merm and spider groups and a centre of tentacles and reeds |
 | `debug_map` | off | Print the tile map to the server log (for the tests) |
 

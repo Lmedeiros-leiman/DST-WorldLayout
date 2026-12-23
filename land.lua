@@ -86,11 +86,12 @@ local OTHER_MIN = 22       -- an end moved to another biome: at least this far f
 local OTHER_REACH = 110    -- and at most this many walking tiles from it
 local OTHER_POOL = 60      -- it is picked among this many spots nearest to where it stood
 local ISLAND_CHANCE = 0.01
--- MacTusk overpopulation, a meme world: every camp the game made gets more camps around it
+-- MacTusk overpopulation, a meme world: every camp the game made becomes a village of camps
 local TUSK_CHANCE = 0.01
 local TUSK_TIMES = 5         -- camps afterwards for each camp the game made
-local TUSK_NEAR = { 5, 14 }  -- tiles from the game's camp to a new one
-local TUSK_APART = 5         -- tiles between two camps
+local TUSK_NEAR = { 2, 4 }   -- tiles from the game's camp to a new one
+local TUSK_WIDE = 8          -- and this far when there is no room that close
+local TUSK_APART = 2         -- tiles between two camps: an igloo is 1.5 tiles wide, so one can walk between them
 local TUSK_PORTAL = 20       -- tiles from the spawn portal: no new camp nearer
 local LATER_CLEAR = 6      -- world units from the island wormhole to the edge of anything the game builds on an island later
 local NEST_GAP = { 40, 30, 20 }  -- tiles: a nest with another nest or a MacTusk camp nearer than the first moves; where it
@@ -294,7 +295,7 @@ end
 local function read_roads(m)
     local ws = G.WorldSim
     local w, h = m.w, m.h
-    local road = {}
+    local road, line = {}, {}   -- line: on the road's line or beside it
     local points = 0
     local index, count = 0, 1
     m.roads_read = true
@@ -320,7 +321,10 @@ local function read_roads(m)
                     for dy = -ROAD_CLEAR, ROAD_CLEAR do
                         for dx = -ROAD_CLEAR, ROAD_CLEAR do
                             local nx, ny = tx + dx, ty + dy
-                            if nx >= 0 and nx < w and ny >= 0 and ny < h then road[ny * w + nx] = true end
+                            if nx >= 0 and nx < w and ny >= 0 and ny < h then
+                                road[ny * w + nx] = true
+                                if math.abs(dx) <= 1 and math.abs(dy) <= 1 then line[ny * w + nx] = true end
+                            end
                         end
                     end
                 end
@@ -328,7 +332,7 @@ local function read_roads(m)
         end
         index = index + 1
     end
-    m.road, m.road_points = road, points
+    m.road, m.road_line, m.road_points = road, line, points
 end
 
 -- Biomes. The world is made of tasks ("Speak to the king", "Badlands"...), each a group of
@@ -1736,56 +1740,83 @@ local function plan_nests(m, entities, wormholes)
     return moves, stuck
 end
 
--- MacTusk overpopulation: TUSK_TIMES - 1 new camps around every camp the game made, each on a free
--- mainland tile TUSK_NEAR tiles from it that can be walked to from it, 2 tiles off the water, off
--- the roads, with nothing on it and nothing but plants and loose things on the 8 tiles around it,
--- TUSK_APART from every other camp and TUSK_PORTAL from the spawn portal.
+-- MacTusk overpopulation: TUSK_TIMES - 1 new camps packed around every camp the game made, each on a
+-- free mainland tile of a room's own ground (not a set piece's) that can be walked to from the
+-- camp, 2 tiles off the water, with no wormhole marker on it or beside it, TUSK_APART from every
+-- other camp (one on an island too) and TUSK_PORTAL from the spawn portal. Of such tiles the first
+-- kind that exists is used, one at random:
+--   1 to 3  TUSK_NEAR tiles from the camp, off the roads' strip, with on the 8 tiles around it
+--           nothing, then only plants and loose things, then anything the rooms put there
+--   4       the same distance, a tile off the road's line (a camp beside a road has little else)
+--   5       up to TUSK_WIDE tiles from the camp, off the roads' strip, only plants and loose things around
+-- A tile with anything but plants and loose things beside it may have no set piece's ground
+-- within 2 tiles: a set piece's things sit anywhere on their tiles.
 -- Returns the new camps' tiles and how many found no tile.
-local function plan_tusks(m, rng)
+local function plan_tusks(m, rng, markers)
     local w = m.w
-    local camps = {}
+    local camps, all, new, missing = {}, {}, {}, 0
     for _, i in ipairs(m.at["walrus_camp"] or {}) do
-        if m.coast[i] ~= nil and m.coast[i] > 0 then camps[#camps + 1] = i end
+        all[#all + 1] = i
+        if m.pass[i] then camps[#camps + 1] = i end
     end
     if #camps == 0 then return nil, "no MacTusk camp on the mainland" end
     local portals = m.at["multiplayer_portal"] or {}
-    local all, new, missing = {}, {}, 0
-    for _, c in ipairs(camps) do all[#all + 1] = c end
-    local reach = TUSK_NEAR[2]
+    local marker = {}   -- the game's wormholes, which the entity index leaves out
+    for _, e in ipairs(type(markers) == "table" and markers or {}) do
+        marker[math.floor(e.z / 4 + m.h / 2 + 0.5) * w + math.floor(e.x / 4 + w / 2 + 0.5)] = true
+    end
+    local reach = TUSK_WIDE
     for _, c in ipairs(camps) do
         local near = walk(m, { c }, reach * 2)
         local cx, cy = c % w, math.floor(c / w)
         for _ = 2, TUSK_TIMES do
-            -- by choice: its own biome with clear ground around, another biome with clear ground,
-            -- then either with only plants and loose things around
-            local lists = { {}, {}, {}, {} }
+            local lists = { {}, {}, {}, {}, {} }
             for dy = -reach, reach do
                 for dx = -reach, reach do
                     local x, y = cx + dx, cy + dy
                     local d = dx * dx + dy * dy
                     if x >= 1 and x < w - 1 and y >= 1 and y < m.h - 1 and d >= TUSK_NEAR[1] * TUSK_NEAR[1] and d <= reach * reach then
                         local i = y * w + x
-                        local ok = near[i] ~= nil and (m.coast[i] or 0) >= 2 and not m.road[i] and not m.any[i]
-                        local clear = true
+                        local ok = near[i] ~= nil and (m.coast[i] or 0) >= 2 and not m.road_line[i] and not m.any[i]
+                            and (m.listed == nil or m.listed[i])
+                        local around = 1
                         for ey = -1, 1 do
                             for ex = -1, 1 do
                                 local j = i + ey * w + ex
-                                ok = ok and not m.hard[j]
-                                clear = clear and not m.any[j]
+                                ok = ok and not marker[j]
+                                if m.hard[j] then
+                                    around = 3
+                                elseif m.any[j] and around == 1 then
+                                    around = 2
+                                end
+                            end
+                        end
+                        if ok and around == 3 then
+                            -- bare ground off the rooms' lists is a set piece's: none within 2 tiles
+                            ok = m.listed ~= nil
+                            for ey = -2, 2 do
+                                for ex = -2, 2 do
+                                    local j = i + ey * w + ex
+                                    if x + ex >= 0 and x + ex < w and m.pass[j] and not m.listed[j] and not m.any[j] then ok = false end
+                                end
                             end
                         end
                         for _, o in ipairs(all) do ok = ok and dist2(m, i, o) >= TUSK_APART * TUSK_APART end
                         for _, o in ipairs(portals) do ok = ok and dist2(m, i, o) >= TUSK_PORTAL * TUSK_PORTAL end
                         if ok then
-                            local own = m.biome ~= nil and m.biome[i] ~= nil and m.biome[i] == m.biome[c]
-                            local list = lists[(clear and 0 or 2) + (own and 1 or 2)]
-                            list[#list + 1] = i
+                            local kind
+                            if d <= TUSK_NEAR[2] * TUSK_NEAR[2] then
+                                kind = m.road[i] and 4 or around
+                            elseif not m.road[i] and around < 3 then
+                                kind = 5
+                            end
+                            if kind then lists[kind][#lists[kind] + 1] = i end
                         end
                     end
                 end
             end
             local list = {}
-            for k = 1, 4 do
+            for k = 1, #lists do
                 if #lists[k] > 0 then list = lists[k]; break end
             end
             if #list > 0 then
@@ -1872,12 +1903,15 @@ local function land_pass(root, entities, width, height)
 
     -- The meme world of MacTusk camps, before the rest: wormholes and nests then keep their
     -- distance from the new camps as from any camp.
-    if TUSKS >= 100 or (TUSKS > 0 and make_rng(seed + 15485863)() < TUSK_CHANCE) then
-        local ok, new, missing, were = G.pcall(plan_tusks, m, make_rng(seed + 32452843))
+    if not (TUSKS >= 100 or (TUSKS > 0 and make_rng(seed + 15485863)() < TUSK_CHANCE)) then
+        -- not this world
+    elseif not m.roads_read then
+        log("MacTusk overpopulation: the game's camps kept (the roads could not be read)")
+    else
+        local ok, new, missing, were = G.pcall(plan_tusks, m, make_rng(seed + 32452843), markers)
         if ok and new ~= nil then
             local list = entities["walrus_camp"]
             local n0 = #list
-            local hard, any, at = m.hard, m.any, m.at
             for _, i in ipairs(new) do
                 local x, z = world_xz(m, i)
                 list[#list + 1] = { x = x, z = z }
@@ -1886,8 +1920,7 @@ local function land_pass(root, entities, width, height)
             if indexed then
                 log("MacTusk overpopulation: %d camps became %d (%d found no place)", were, were + #new, missing)
             else
-                for k = #list, n0 + 1, -1 do list[k] = nil end
-                m.hard, m.any, m.at = hard, any, at
+                for k = #list, n0 + 1, -1 do list[k] = nil end   -- the index is as it was: it is swapped in whole
                 log("error after the MacTusk plan, the game's camps kept: %s", tostring(err))
             end
         elseif ok then

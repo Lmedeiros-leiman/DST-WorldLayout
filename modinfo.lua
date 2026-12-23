@@ -90,7 +90,7 @@ configuration_options = {
     {
         name = "tusk_overpopulation",
         label = "Rare MacTusk overpopulation",
-        hover = "In a few worlds, every MacTusk camp gets four more camps around it, so a world with 3 camps has 15.",
+        hover = "In a few worlds, every MacTusk camp becomes a village of five camps packed together, so a world with 3 camps has 15.",
         options = {
             { description = "Never", data = 0 },
             { description = "1 world in 100", data = 1 },

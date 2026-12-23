@@ -506,7 +506,7 @@ for _, p in ipairs(root.pairs or {}) do
     print(string.format("PAIR %d %d %d %d", ax, ay, bx, by))
 end
 
--- MacTusk overpopulation: with the meme on, four more camps around each camp of the game's.
+-- MacTusk overpopulation: with the meme on, four more camps packed around each camp of the game's.
 do
     local said, were, now, missing
     for _, l in ipairs(lines) do
@@ -516,17 +516,40 @@ do
     local camps = ents.walrus_camp or {}
     local old = {}
     for _, e in ipairs(camps_before) do old[e] = true end
+    -- the mainland: the biggest piece of land, tiles joined on all 8 sides
+    local piece, main, main_size = {}, nil, 0
+    for s = 0, w * h - 1 do
+        if is_land(tiles[s]) and piece[s] == nil then
+            local q, qh = { s }, 1
+            piece[s] = s
+            while qh <= #q do
+                local i = q[qh]; qh = qh + 1
+                local x = i % w
+                for dy = -1, 1 do
+                    for dx = -1, 1 do
+                        local j = i + dy * w + dx
+                        if x + dx >= 0 and x + dx < w and j >= 0 and j < w * h and is_land(tiles[j]) and piece[j] == nil then piece[j] = s; q[#q + 1] = j end
+                    end
+                end
+            end
+            if #q > main_size then main, main_size = s, #q end
+        end
+    end
+    local mainland = 0
+    for _, e in ipairs(camps_before) do
+        local x, y = tile_of(e)
+        if piece[y * w + x] == main then mainland = mainland + 1 end
+    end
     local kept = 0
     for _, e in ipairs(camps) do if old[e] then kept = kept + 1 end end
     check(kept == #camps_before, "%d of the game's %d MacTusk camps are still there", kept, #camps_before)
     if opts.tusk_overpopulation == 0 then check(said == nil, "MacTusk overpopulation off but done") end
     if said == nil then
         check(#camps == #camps_before, "%d MacTusk camps before, %d after, and the pass said nothing", #camps_before, #camps)
-        local mainland = 0
-        for _, e in ipairs(camps_before) do if not on_island({ tile_of(e) }) then mainland = mainland + 1 end end
         check(opts.tusk_overpopulation ~= 100 or mainland == 0, "MacTusk overpopulation forced but not done (%d camps on the mainland)", mainland)
     else
-        check(#camps == now and now == were * 5 - missing, "the pass says %d camps became %d (%d without a place), the world has %d", were, now, missing, #camps)
+        check(were == mainland, "the pass counts %d camps on the mainland, the world has %d", were, mainland)
+        check(now == were * 5 - missing and #camps - #camps_before == now - were, "the pass says %d camps became %d (%d without a place), the world has %d more than before", were, now, missing, #camps - #camps_before)
         check(now > were, "MacTusk overpopulation added no camp")
         local portal = ents.multiplayer_portal and ents.multiplayer_portal[1]
         local standing = {}
@@ -538,26 +561,34 @@ do
                 end
             end
         end
-        local far, near = 0, math.huge
+        for _, p in ipairs(root.pairs or {}) do   -- the wormholes are not in ents here
+            for k = 1, 2 do
+                local x, y = tile_of(p[k])
+                standing[y * w + x] = (standing[y * w + x] or 0) + 1
+            end
+        end
+        local far, near, tight, added = 0, math.huge, 0, 0
         for _, e in ipairs(camps) do
             if not old[e] then
                 local x, y = tile_of(e)
-                check(is_land(tiles[y * w + x]) and not on_island({ x, y }), "new MacTusk camp at %d,%d is not on the mainland", x, y)
+                check(piece[y * w + x] == main, "new MacTusk camp at %d,%d is not on the mainland", x, y)
                 check(standing[y * w + x] == 1, "new MacTusk camp at %d,%d shares its tile with %d things", x, y, (standing[y * w + x] or 0) - 1)
-                check(road_dist(x, y) >= 1.5, "new MacTusk camp at %d,%d is %.1f tiles from a road", x, y, road_dist(x, y))
+                check(road_dist(x, y) >= 1, "new MacTusk camp at %d,%d is %.1f tiles from a road", x, y, road_dist(x, y))
                 local home = math.huge
                 for _, o in ipairs(camps_before) do
                     local ox, oy = tile_of(o)
                     home = math.min(home, math.sqrt((ox - x) ^ 2 + (oy - y) ^ 2))
                 end
-                check(home >= 5 and home <= 14.01, "new MacTusk camp at %d,%d is %.1f tiles from the nearest camp of the game's", x, y, home)
+                added = added + 1
+                if home <= 4.01 then tight = tight + 1 end
+                check(home >= 2 and home <= 8.01, "new MacTusk camp at %d,%d is %.1f tiles from the nearest camp of the game's", x, y, home)
                 far = math.max(far, home)
                 for _, o in ipairs(camps) do
                     if o ~= e then
                         local ox, oy = tile_of(o)
                         local d = math.sqrt((ox - x) ^ 2 + (oy - y) ^ 2)
                         near = math.min(near, d)
-                        check(d >= 5, "new MacTusk camp at %d,%d is %.1f tiles from another camp", x, y, d)
+                        check(d >= 2, "new MacTusk camp at %d,%d is %.1f tiles from another camp", x, y, d)
                     end
                 end
                 if portal then
@@ -566,7 +597,8 @@ do
                 end
             end
         end
-        print(string.format("TUSKS %d camps became %d (%d without a place); a new camp is at most %.1f tiles from one of the game's, camps at least %.1f apart", were, now, missing, far, near))
+        check(tight * 2 >= added, "only %d of the %d new MacTusk camps are within 4 tiles of a camp of the game's", tight, added)
+        print(string.format("TUSKS %d camps became %d (%d without a place); %d of the %d new within 4 tiles of one of the game's, at most %.1f, camps at least %.1f apart", were, now, missing, tight, added, far, near))
     end
 end
 
