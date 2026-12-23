@@ -337,6 +337,58 @@ Tried and dropped: keeping 2 tiles around an off-centre thing of any kind (pig h
 
 Not tested yet: played in game (merms and spiders meeting at the border of their groups, walking the way through), ARM under box64 timing. The checks on the trees' and tentacles' depth are medians and shares, so a single stray is not caught unless it breaks a distance rule. One Uncompromising Mode save has 2 of its 41 reeds in gaps with no free tile for a tentacle within reach, which is why the reed check asks for 95%.
 
+## Roads: `roads.lua`
+
+### What the game does
+
+- A road is a list of points in the save, `save.map.roads[k] = { weight, {x, z}, ... }`, in world units (4 to a tile) cut to 0.1. `map/forest_map.lua` (line 1029 on) copies them there from `WorldSim:GetRoad` as the last thing `Generate` does. The first road gets weight 3, the others the engine's own. A road of fewer points than a random 3 to 5 is left out.
+- `gamelogic.lua` (line 864) draws the lines when the world loads: weight 3 with the road's texture, any other with the path's. No turf is changed, so rewriting the list is enough. `worldgen_main.lua` (line 422) looks `forest_map.Generate` up when it calls it, so a wrapper set by the mod is used.
+- `WorldSim:DrawRoads` works from the rooms. A room with the tag `RoadPoison` gets a flag (`map/network.lua` line 1040) and no road is drawn to it: the Oasis desert (Lightning Bluff), the "Killer bees!" blocker, the Moose/Goose breeding ground, the Moon Stone's room, the blank rooms between regions, the islands, and Uncompromising Mode's giant trees. The Dragonfly's room does not have the tag.
+- The game's own roads still clip the edge of such rooms: 7 of 42 worlds have a road through a corner of the goose ground.
+- `WorldSim:GetPointsForSite` lists a room's tiles but leaves out the ones something stands on. `WorldSim:GetSitePolygon` gives the room's outline, which agrees with the saved room map on about 99% of the tiles. The mod uses both.
+
+### Rules and order
+
+The plan is made on a copy of the game's roads and the save gets the result only when all of it worked.
+
+1. Read the roads. Cut loops round less than 200 tiles of land, or round less than 2.5 tiles of land per tile of road. Straighten a run that is 2.4 times longer than the line between its ends. Drop stubs under 10 tiles.
+2. Lead a stretch that runs over something that stays around it.
+3. Join the pieces, shortest way first, over open mainland. A way costs more near the coast and wanders a little, so it does not look ruled. The spawn portal counts as a piece. So do the Pig King and the Dragonfly when the game had a road at them.
+4. Check every tile of the result. A new stretch over water, over something that stays or in a `RoadPoison` room drops the whole plan.
+5. Plan the swamp, then the wormholes, against the new roads.
+6. Lead a road to each wormhole area that has none within 8 tiles. It keeps out of the rearranged swamp and 2 tiles around it, and 3 tiles from every wormhole.
+7. Plan the goose nests. Remove plants from the lines. Save the roads after `Generate`.
+
+The roads come first because the swamp's way through follows the road, and swamp, wormholes and nests keep off roads. The leads need the areas, so they are a second, smaller plan. If only the leads fail, the roads of step 4 stay: everything after them was placed against those.
+
+Going back to the game's roads happens before anything else is placed. The one later case is an error while the save's list is written: the game's roads stay then, and wormholes or swamp plants can stand on them.
+
+### Styles
+
+`ROADS.STYLES` holds what each style does. `joined` is the default. Medians over the same 42 saves (land pass option defaults, `test/land_offline.lua style=<name>`):
+
+| Style | Pieces | Loose ends | Length (tiles) | Land within 10 tiles of a road | Portal to a road | Pig King | Wormhole |
+|---|---|---|---|---|---|---|---|
+| `vanilla` | 8 | 24 | 1294 | 50% | 4.8 | 0.5 | 7.5 |
+| `joined` | 2 | 15 | 1006 | 43% | 2.5 | 2.5 | 7.5 |
+| `spine` | 1 | 6.5 | 502 | 22% | 3.8 | 3.2 | 15 |
+| `ring` | 1 | 7 | 613 | 24% | 4 | 4 | 13 |
+| `sparse` | 1 | 3 | 192 | 9% | 3.2 | 4 | 46.5 |
+
+`spine`, `ring` and `sparse` drop the parts of the mainland they cannot reach, so they are always one piece.
+
+### Test results
+
+- `joined` on 42 saved worlds, before and after: pieces 8 to 2 (8 worlds with 1, 18 with 2, 10 with 3, 6 with 4); the biggest piece holds 36% of the road before and 90% after; ends that join nothing 73% (1044 of 1422) to 53% (658 of 1238); loops round 15 to 200 tiles 189 to 5; roads more than three times longer than the straight line 26% to 2%; portal within 10 tiles of a road in 83% of worlds to all. 165 of 168 wormhole areas have a road within 8.75 tiles; the other 3 have no open ground to them. No world kept the game's roads. 60% of the game's road is kept within half a tile.
+- Things on the lines that are neither plants, animals nor spawn marks went from several hundred to about 25. In 28 of 42 worlds 1 to 4 stretches of the game's roads still run over such a thing.
+- Eight option sets on the 42 saves, 336 runs: 334 pass. One (`seed=3`) has two roads that nearly touch and shut in a strip of 19 tiles. One (`seed=7`) has 38 of 41 swamp reeds near a tentacle where the check asks 95%.
+- `spine` and `sparse` pass on all 42. `ring` passes on 37: one world has no room for a ring and keeps the game's roads, two have a sliver between two roads, one clips a single tile of an island room, and one has a swamp whose spider dens could not be grouped.
+- Time on the x86 test machine, no other load: 0.4 to 0.7 s of a 3 to 4 s land pass for `joined`, 0.7 to 1.2 s for `spine`, 0.2 to 0.3 s for `sparse`, 2.4 to 4 s for `ring`, which tries many circles.
+- Planted faults (23, on 8 saves each, one of them on 42): 22 are caught. Not caught: letting a lead run through the rearranged swamp, because no lead on the 42 saves wants to.
+- Local dedicated server, build 768999, own cluster: two medium worlds, one small, one with the live settings and Uncompromising Mode. No Lua error, no error line, and roads planned on all 7 attempts of those four worlds. An earlier run of the Uncompromising Mode world was stopped by the 240 s limit on its fifth attempt while the machine was busy. The game had thrown away the four before it for a missing `riceplantspawnerlarge`, which that mod set also does without this option.
+
+Not tested yet: how the roads look in a client, walking them, the ARM server's time.
+
 ## Plan: reject bad layouts
 
 A server-side world-gen mod that scores each generated layout and rerolls bad ones. Vanilla content stays as it is; the mod only filters.

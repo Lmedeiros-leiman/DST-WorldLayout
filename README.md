@@ -43,6 +43,18 @@ A Don't Starve Together server mod, named "Good World Gen tweaks" in game. Playe
 - The swamp is all the marsh turf joined to the swamp biome's marsh. A swamp under 600 tiles, or too narrow for three zones, is left as the game made it, and so is any swamp when the plan fails or the world's roads can't be read.
 - It runs before the wormholes and goose nests are planned, so those keep their distances from where the tentacles, merms and spiders end up.
 
+**Roads joined up** (option). The game draws about 15 separate roads in about 8 pieces, and most of their ends stop in open ground. The mod keeps the roads that work and joins the rest:
+
+- The pieces are joined across biome borders into as few networks as the land allows, 2 on most worlds. Two pieces stay apart when the only land between them is ground the game keeps roads out of, or has no room for a road.
+- A road passes within about 6 tiles of the spawn portal. One passes within 8 tiles of a wormhole of each wormhole area, when there is open ground to it, and stays at least 1.5 tiles off every wormhole.
+- Loops round a small patch of land (under 200 tiles) are cut and the worst zigzags straightened, so there is about a fifth less road than before.
+- No new road goes where the game puts none: the Oasis desert, the Moon Stone's room, the bee and goose blockers. None goes over water or docks.
+- Trees, grass, rocks and other common things on a road are removed. A new road goes around anything else, such as a pond, a pig house or a set piece. A few of the game's own roads still run over such a thing where there is no way around.
+- The swamp, the wormholes and the goose nests are planned after the roads and keep their distances from them.
+- When the plan fails, the world keeps the game's roads and the log says why.
+
+Three more road styles are in the code but have no option yet: `spine` (one main road through the mainland with short branches), `ring` (a loop round the middle with spokes) and `sparse` (portal, Pig King and the nearest landmarks). A file that runs before `land.lua` can pick one by setting `ROAD_STYLE`.
+
 A piece that doesn't fit, or fails to place, is left to vanilla. A world whose ocean doesn't have a piece (the classic task set) doesn't get it. When the wormhole areas don't fit (too little land, no room for a wormhole), the world keeps the game's own 8 wormholes. Caves are untouched.
 
 ## Options
@@ -59,13 +71,14 @@ A piece that doesn't fit, or fails to place, is left to vanilla. A world whose o
 | `arena_wormhole` | on | While the Scion fight's barrier is up, shut any wormhole in or next to the arena, and the one it leads to (acts while the game runs, on old saves too) |
 | `spread_nests` | on | Move goose nests that have another nest or a MacTusk camp within 40 tiles, and up to two more, to the parts of the mainland with no landmark, camp or nest |
 | `swamp_zones` | on | Rearrange the swamp's own things into an edge of trees and bushes, a middle of merm and spider groups and a centre of tentacles and reeds |
+| `roads` | on | Join the game's loose roads into one network, with a road to the spawn portal and the wormhole areas |
 | `debug_map` | off | Print the tile map to the server log (for the tests) |
 
 ## Release
 
 | To | Run |
 |---|---|
-| Test | `test/gen.sh` then `test/check.py` (needs a local dedicated server; see [test/](test)). `lua5.1 test/land_offline.lua <save>` runs the land placement (swamp zones, wormholes, nests) on a saved world without the game and checks the result (the island wormhole against the game's own scripts, when their folder is there); `lua5.1 test/arena_wormhole_offline.lua` checks the Scion fight wormhole with the game's own teleporter and arena code |
+| Test | `test/gen.sh` then `test/check.py` (needs a local dedicated server; see [test/](test)). `lua5.1 test/land_offline.lua <save>` runs the land placement (roads, swamp zones, wormholes, nests) on a saved world without the game and checks the result (the island wormhole against the game's own scripts, when their folder is there); `lua5.1 test/arena_wormhole_offline.lua` checks the Scion fight wormhole with the game's own teleporter and arena code |
 | Build an upload | `tools/pack.sh`, upload `build/world-layout/` with `preview.png` as the Workshop preview, then `tools/pack.sh --record test` (or `live`) |
 
 Workshop item ids are in `workshop.ids`, every upload in `releases.txt`.
