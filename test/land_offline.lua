@@ -977,6 +977,25 @@ do
                 end
             end
         end
+        -- A set piece's plants stand off their tile's centre or carry an id: the road step takes none of them.
+        -- (The clearing round a wormhole does.)
+        do
+            local here, worms = {}, {}
+            for _, list in pairs(ents) do for _, e in ipairs(list) do here[e] = true end end
+            for _, p in ipairs(root.pairs or {}) do
+                for k = 1, 2 do worms[#worms + 1] = { tile_of(p[k]) } end
+            end
+            for e, from in pairs(stood) do
+                local x, y = from[2] / 4 + w / 2, from[3] / 4 + h / 2
+                local tx, ty = math.floor(x + 0.5), math.floor(y + 0.5)
+                if not here[e] and from[1] ~= "wormhole_MARKER" and on[ty * w + tx]
+                    and (math.abs(x - tx) * 4 > 1.011 or math.abs(y - ty) * 4 > 1.011 or e.id or e.scenario) then
+                    local near = false
+                    for _, p in ipairs(worms) do near = near or (math.abs(p[1] - tx) <= 2 and math.abs(p[2] - ty) <= 2) end
+                    check(near, "a set piece's %s was taken off the road at %.1f,%.1f", from[1], x, y)
+                end
+            end
+        end
         local left = 0
         for i in pairs(on) do
             if taken[i] then
