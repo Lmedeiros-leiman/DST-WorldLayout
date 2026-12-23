@@ -1733,7 +1733,7 @@ local function join_roads(m, root, entities, lines, rng)
     local ok, g, s, new = G.pcall(function()
         m.style = ROADS.STYLES[STYLE]
         if m.style == nil then return nil, "no road style " .. tostring(STYLE) end
-        local g, s = ROADS.plan(m, entities, root, lines, CLUTTER, rng)
+        local g, s = ROADS.plan(m, entities, root, lines, CLUTTER, rng, LANDMARKS)
         return g, s, g and ROADS.lines(g)
     end)
     if not ok then
@@ -1742,6 +1742,12 @@ local function join_roads(m, root, entities, lines, rng)
     elseif g == nil then
         log("roads: the game's roads kept (%s)", tostring(s))
         return nil
+    end
+    if s.shape then
+        log("roads: style %s: %s; %d pieces, %d tiles of road before, %d now", STYLE, s.shape, s.after, s.length_before, s.length)
+        mark_roads(m, new)
+        new_roads = new
+        return g
     end
     log("roads: %d pieces joined into %d with %d new stretches (%d tiles of new road); %d small loops cut, %d zigzags straightened, %d stubs dropped, %d loose ends joined",
         s.before, s.after, s.joined, s.new, s.loops, s.bends, s.stubs, s.linked)
@@ -1766,7 +1772,7 @@ local function lead_roads(m, g, ends)
         log("roads: none added to the wormhole areas (%s)", tostring(new))
     else
         log("roads: %d wormhole areas had a road near, a road led to %d more (%d tiles)%s; %d pieces, %d tiles in the end", s.had, s.led, s.new,
-            #s.missed > 0 and string.format(", none to area %s: no open ground to it", table.concat(s.missed, " and ")) or "", s.after, s.length)
+            #s.missed > 0 and string.format(", none to area %s: no open ground to it%s", table.concat(s.missed, " and "), m.style.lead ~= true and " or too far" or "") or "", s.after, s.length)
         mark_roads(m, new)
         new_roads = new
     end

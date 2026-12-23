@@ -4,7 +4,7 @@
 -- pass runs, and the result is checked and printed: one "PAIR" line per wormhole pair and one
 -- "NEST" line per goose nest, in tile coordinates. Exits nonzero when a check fails.
 -- Options: wormhole_areas, island_wormhole, spread_nests, swamp_zones, roads (as in modinfo.lua), seed,
--- style=vanilla (the road style a theme file would set; default joined).
+-- style=vanilla|joined|spine|ring|sparse (the road style a theme file would set; default joined).
 -- plant=1 makes a 6x6 square of the swamp a set piece's ground (off the rooms' lists), to check
 -- that nothing in or beside it is moved. With swamp_zones on, a swamp the pass leaves as the
 -- game made it fails the run, unless swamp_left=1 says this world's swamp is one it can't do.
@@ -949,10 +949,11 @@ do
         local n_pieces = 0
         for k in ipairs(roads) do if top(k) == k then n_pieces = n_pieces + 1 end end
         local before, first_after, after, portal
+        local joined = style == nil or style == "joined"   -- the other styles drop roads on purpose
         for _, l in ipairs(lines) do
             local a, b = l:match("roads: (%d+) pieces joined into (%d+)")
             if a then before, first_after = tonumber(a), tonumber(b) end
-            after = tonumber(l:match("; (%d+) pieces, %d+ tiles in the end")) or after
+            after = tonumber(l:match("; (%d+) pieces, %d+ tiles in the end")) or tonumber(l:match("roads: style .-; (%d+) pieces,")) or after
             portal = portal or l:match("spawn portal: ([^;]*);")
         end
         after = after or first_after
@@ -1019,7 +1020,7 @@ do
         end
         local apart = {}
         for k in pairs(tiles_of_piece) do apart[#apart + 1] = k end
-        for a = 1, #apart - 1 do
+        for a = 1, joined and #apart - 1 or 0 do
             local seen = reach(tiles_of_piece[apart[a]])
             for b = a + 1, #apart do
                 local met
@@ -1065,7 +1066,7 @@ do
                     end
                 end
             end
-            for a = 1, 4 do area_at[a] = string.format("%.1f", served("wormhole area " .. a, of[a], AREA_NEAR)) end
+            for a = 1, joined and 4 or 0 do area_at[a] = string.format("%.1f", served("wormhole area " .. a, of[a], AREA_NEAR)) end
         else
             -- the game's own wormholes stay where they are: no new road over them
             for _, e in ipairs(original) do
@@ -1075,7 +1076,7 @@ do
         end
 
         -- loops: land shut in by road, 4 ways. A sharp corner where two roads meet shuts in a few tiles.
-        local small = 0
+        local small, big = 0, 0
         do
             local seen, q, k = {}, { 0 }, 1
             local function flood()
@@ -1096,10 +1097,16 @@ do
                     seen[i] = true
                     q, k = { i }, 1
                     local n = flood()
+                    if n >= LOOP_AREA then big = big + 1 end
                     if n >= 15 and n < LOOP_AREA * 0.8 then small = small + 1 end
                 end
             end
         end
+        if not joined then
+            check(n_pieces == 1, "style %s in %d pieces", style, n_pieces)
+            check(portal_at >= 0 and portal_at <= PORTAL_NEAR + 0.75, "style %s: the portal is %.1f tiles from a road", style, portal_at)
+        end
+        check(style ~= "ring" or big > 0, "style ring without a loop round %d tiles or more", LOOP_AREA)
         check(small == 0, "%d loops of road round 15 to %d tiles of land", small, LOOP_AREA * 0.8)
         local len, len0 = 0, 0
         for pass, list in ipairs({ game_roads, roads }) do
