@@ -707,6 +707,8 @@ do
         local guarded = 0
         for _, i in ipairs(of.reeds) do
             check((depth[i] or 0) * 1.5 >= math.max(3, t1 - FUZZ) - 1e-6, "reeds moved to %d,%d in the edge zone", i % w, math.floor(i / w))
+            local d = math.min(nearest(i, border), nearest(i, way))
+            check(d >= 2.8, "reeds moved to %d,%d, %.1f tiles from the swamp's border or the way through", i % w, math.floor(i / w), d)
             if nearest(i, of.tentacle) <= 3 then guarded = guarded + 1 end
         end
         check(#of.tentacle < #of.reeds or guarded >= 0.95 * #of.reeds, "%d of %d reeds have a tentacle within 3 tiles", guarded, #of.reeds)
