@@ -879,20 +879,7 @@ local function plan_swamp(m, entities, rng)
     end
     local merm_at, den_at = {}, {}
     for k = 1, nm do merm_at[k] = places[k] end
-    for k = 1, ns do
-        den_at[k] = places[k]
-        if k <= nm then
-            -- beside the merm group: a roomy tile at that distance, else any tile at it
-            for _, pool in ipairs({ roomy, home }) do
-                local beside = {}
-                for _, i in ipairs(pool) do
-                    local d = dist2(m, i, places[k])
-                    if d >= RIVALS[1] * RIVALS[1] and d <= RIVALS[2] * RIVALS[2] then beside[#beside + 1] = i end
-                end
-                if #beside > 0 then den_at[k] = beside[rng(#beside)]; break end
-            end
-        end
-    end
+    for k = 1, ns do den_at[k] = places[k] end
     -- each one on a free tile around its group's centre that keeps BIG_GAP from the others, or
     -- on the nearest that does when there is none within reach
     local function settle(list, centres)
@@ -918,9 +905,40 @@ local function plan_swamp(m, entities, rng)
         end
         return true
     end
-    if not (settle(merms, merm_at) and settle(dens, den_at)) then
-        return nil, "no room for its merm houses and spider dens"
+    if not settle(merms, merm_at) then return nil, "no room for its merm houses and spider dens" end
+    -- A spider group stands beside a merm group: its centre is a tile at that distance with the
+    -- most free tiles in reach now that the houses stand. Their gap, a road or the swamp's edge
+    -- can leave the tiles beside a merm group room for one den only, and the group's other dens
+    -- would then go wherever the nearest room is. So the spider groups take the merm groups
+    -- with the most room beside them.
+    local beside = {}
+    for k = 1, nm do
+        local best, most = {}, -1
+        for _, i in ipairs(home) do
+            local d = dist2(m, i, places[k])
+            if d >= RIVALS[1] * RIVALS[1] and d <= RIVALS[2] * RIVALS[2] then
+                local n = 0
+                for dy = -GROUP_REACH, GROUP_REACH do
+                    for dx = -GROUP_REACH, GROUP_REACH do
+                        local j = i + dy * w + dx
+                        if dx * dx + dy * dy <= GROUP_REACH * GROUP_REACH and is_home[j] and not used[j] and off_big(j) then n = n + 1 end
+                    end
+                end
+                if n > most then best, most = {}, n end
+                if n == most then best[#best + 1] = i end
+            end
+        end
+        beside[k] = { best = best, most = most, k = k }
     end
+    table.sort(beside, function(a, b)
+        if a.most ~= b.most then return a.most > b.most end
+        return a.k < b.k
+    end)
+    for k = 1, math.min(nm, ns) do
+        local best = beside[k].best
+        den_at[k] = #best > 0 and best[rng(#best)] or places[beside[k].k]   -- no tile at that distance: among the houses
+    end
+    if not settle(dens, den_at) then return nil, "no room for its merm houses and spider dens" end
 
     -- ponds: half in the centre, half in the middle zone
     for k, e in ipairs(movers.pond_mos) do

@@ -1484,6 +1484,44 @@ local function draw_loop(m, core, mine, depth, open, shut, turn, past)
             end
         end
     end
+    -- Nor may the road shut a small part of the land inside it off from the rest: a bend to the portal that
+    -- goes out and comes back side by side does. Counted on every tile the road touches, in their box with a
+    -- rim of one tile: the land outside is what a walk from the rim gets to, the rest lies inside.
+    local on = {}
+    for _, e in ipairs(g.E) do
+        local p, q = g.V[e.a], g.V[e.b]
+        along(p.x, p.y, q.x, q.y, FINE, function(x, y) on[y * w + x] = true end)
+    end
+    local x0, x1, y0, y1 = huge, -1, huge, -1
+    for i in pairs(on) do
+        local x, y = i % w, floor(i / w)
+        x0, x1, y0, y1 = min(x0, x), max(x1, x), min(y0, y), max(y1, y)
+    end
+    local bw, bh = x1 - x0 + 3, y1 - y0 + 3
+    local function road(j)
+        local x, y = x0 - 1 + j % bw, y0 - 1 + floor(j / bw)
+        return x >= 0 and x < w and on[y * w + x] == true
+    end
+    local seen = {}
+    local function flood(from)
+        local q, k = { from }, 1
+        seen[from] = true
+        while k <= #q do
+            local j = q[k]; k = k + 1
+            local x = j % bw
+            for _, o in ipairs({ x > 0 and j - 1, x < bw - 1 and j + 1, j - bw, j + bw }) do
+                if o and o >= 0 and o < bw * bh and not seen[o] and not road(o) then seen[o] = true; q[#q + 1] = o end
+            end
+        end
+        return #q
+    end
+    flood(0)
+    for j = 0, bw * bh - 1 do
+        if not seen[j] and not road(j) then
+            local n = flood(j)
+            if n >= 15 and n < LOOP_AREA then return nil end   -- under 15: a gap where the road runs beside itself
+        end
+    end
     return g
 end
 
