@@ -248,9 +248,10 @@ end
 -- and a stretch that ends on such a spot "crosses" the stretch ending at the other point. Leading
 -- it to that point makes it cross the first one's stretches the same way, and back, without end:
 -- so a stretch whose end stands on the crossing's point and is tied to it has met it.
--- The count is a last resort for a case this doesn't know (a settled crossing adds four stretches
--- at most, and a network has far fewer crossings than stretches): the plan fails and the game's
--- roads stay.
+-- The count is a last resort for a case this doesn't know: the plan fails and the game's roads
+-- stay. It is a rule of thumb for the sparse roads the game makes (a settled crossing adds four
+-- stretches at most, and those networks have far fewer crossings than stretches); a dense grid of
+-- roads could reach it and still settle.
 local function cross(g)
     local k, most = 1, #g.E * 5 + 500
     local function met(p, v) return dist(g, p, v) < 0.05 and edge_between(g, p, v) ~= nil end
