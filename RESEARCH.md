@@ -457,6 +457,17 @@ Since 2026-12-23, between steps 3 and 4: pieces still apart are joined once more
 
 Two more changes to `touch` came from test worlds where two roads ran side by side and shut in a strip of land without making a loop the plan could see: two points of different roads under 2 tiles apart become one, and a road is led through a point of another within 2 tiles of it also when that point lies near one of the road's own ends.
 
+### A crossing that never settled (2026-12-24)
+
+World generation could stop for good in `cross`, the step that gives two crossing stretches a shared point. Seen offline on save `1798066422_TKU_1` (joined, seeds 2, 5, 7, 8 and the default options), and once on the test server (seed 109, joined, the log stops after the options line of the land pass; that run's build is gone, so it could not be run again).
+
+The cause: `lay` makes the points of a new road without looking for a point that is already there, so two points can stand on one spot. A stretch that ends at one of them "crosses" the stretch that ends at the other, at its very end. `cross` then leads it to that other point, where it crosses the first point's stretches the same way, and is led back. In the save above, points 184 and 192 both stand at 102, 163.
+
+- A stretch whose end stands on the crossing's point (under 0.05 tiles, points are cut to 0.025) and is already tied to it by a stretch has met it, and is left alone.
+- A count as a last resort: `cross` fails when the network has grown past 5 times its stretches plus 500. The plan's `pcall` then logs it and the game's roads stay. With the rule above taken out again, the save above fails this way in about a second instead of running on.
+
+Results, offline, 48 saved worlds with `style=joined` and seeds 1 to 8 (384 runs): before, 4 ran into the 60 s limit; after, none. Of the 380 that finished before, 375 give the same roads and things byte for byte. The other 5 (two worlds) had two points on one spot where the old code led a stretch across once and stopped; they pass the same checks. `style=rings seed=3` on the 48 worlds: all 48 the same as before. One run fails in both builds on a check of another feature (spider dens), one rings run on the known small-loop check.
+
 ### Uncompromising Mode's Hooded Forest (2026-12-24)
 
 - **What that mod does.** Every room of its task `GiantTrees` carries the tag `hoodedcanopy`, and all but `WalrusGiantTrees` carry `RoadPoison` too (`scripts/map/rooms/forest/gianttreesrooms.lua`, v1.5.5.0). The Moon Stone's room there is `MoonBaseGiantTrees`. So the game draws no road in the forest, and in 14 saved worlds the mod's roads had none there either, but for two crossings.

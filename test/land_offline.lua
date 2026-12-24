@@ -248,7 +248,7 @@ GLOBAL = {
     WORLD_TILES = save.map.world_tile_map,
     IsLandTile = is_land,
     Graph = Graph, SEED = seed or (save.meta and save.meta.seed) or 1,
-    rawget = rawget, pcall = pcall, tonumber = tonumber, os = os, next = next,
+    rawget = rawget, pcall = pcall, error = error, tonumber = tonumber, os = os, next = next,
     setmetatable = setmetatable, select = select,
     require = function(name) return name == "map/forest_map" and forest_map or nil end,   -- map/network: Graph is already here
 }
