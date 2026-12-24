@@ -168,6 +168,7 @@ for _, p in ipairs({
     "rock_moon", "rock_ice", "goldnugget", "succulent_plant", "marbletree", "burntground_faded", "scorchedground",
     "driftwood_log", "driftwood_small1", "driftwood_small2", "seashell", "moon_tree", "sapling_moon",
     "rock_avocado_bush", "moonglass_rock", "bullkelp_beachedroot", "dead_sea_bones",
+    "hooded_fern",   -- Uncompromising Mode: the Hooded Forest's undergrowth
 }) do CLUTTER[p] = true end
 
 -- dangers a base (and a wormhole end) keeps away from, and the worst of them
@@ -547,42 +548,11 @@ end
 -- The swamp's zones
 ---------------------------------------------------------------------------
 
--- Plans where the swamp's things go. Returns the moves, { { record, tile }, ... }, and what
--- was found (for the log); or nil and why the swamp is left as the game made it.
---
--- A tile's depth is its walking distance, inside the swamp, from the swamp's border; in a swamp
--- with land on two or more sides also from the way through: from the widest side to each of
--- the others along a road when one joins them, else the shortest walk. The shallowest ZONE_EDGE
--- of the tiles are the edge zone, the next ZONE_MIDDLE the middle zone, the rest the centre.
--- Nothing is put on a road or within ROAD_CLEAR of one, whatever the zone.
-local function plan_swamp(m, entities, rng)
-    if m.listed == nil then return nil, "its rooms could not be read" end
+-- The ways into a piece of the mainland. sw: its tiles, tiles: the same as a list. Returns its border, per side the
+-- tiles of it that touch that side's land, and the sides with a way in worth the name, the widest first. Two or more
+-- of those: the land is a way through. One: an edge of the mainland.
+local function ways_in(m, sw, tiles)
     local w, N = m.w, m.N
-    local MARSH = G.WORLD_TILES.MARSH
-    local key
-    for k, name in pairs(m.biome_names) do
-        if name == SWAMP_TASK then key = k end
-    end
-    if key == nil or MARSH == nil then return nil, "this world has none" end
-    -- The swamp is all the marsh joined to the marsh of its rooms: a player sees turf, not rooms,
-    -- and the rooms' lists miss every tile with something on it (m.biome gives such a tile on
-    -- the border to whichever biome lies to its left). Other turf inside it, under a set piece,
-    -- is not swamp.
-    local sw, tiles = {}, {}
-    for i = 0, N - 1 do
-        if m.pass[i] and m.listed[i] and m.biome[i] == key and m.tile[i] == MARSH then sw[i] = true; tiles[#tiles + 1] = i end
-    end
-    local at = 1
-    while at <= #tiles do
-        local i = tiles[at]
-        at = at + 1
-        for _, j in ipairs({ i - 1, i + 1, i - w, i + w }) do
-            if m.pass[j] and not sw[j] and m.tile[j] == MARSH then sw[j] = true; tiles[#tiles + 1] = j end
-        end
-    end
-    table.sort(tiles)
-    if #tiles < SWAMP_MIN then return nil, string.format("it has only %d tiles", #tiles) end
-
     -- the border, and the land outside each way in
     local border, outside, outside_of = {}, {}, {}
     local notsw = {}
@@ -641,6 +611,46 @@ local function plan_swamp(m, entities, rng)
         if #gates[a] ~= #gates[b] then return #gates[a] > #gates[b] end
         return a < b
     end)
+    return border, gates, wide
+end
+
+-- Plans where the swamp's things go. Returns the moves, { { record, tile }, ... }, and what
+-- was found (for the log); or nil and why the swamp is left as the game made it.
+--
+-- A tile's depth is its walking distance, inside the swamp, from the swamp's border; in a swamp
+-- with land on two or more sides also from the way through: from the widest side to each of
+-- the others along a road when one joins them, else the shortest walk. The shallowest ZONE_EDGE
+-- of the tiles are the edge zone, the next ZONE_MIDDLE the middle zone, the rest the centre.
+-- Nothing is put on a road or within ROAD_CLEAR of one, whatever the zone.
+local function plan_swamp(m, entities, rng)
+    if m.listed == nil then return nil, "its rooms could not be read" end
+    local w, N = m.w, m.N
+    local MARSH = G.WORLD_TILES.MARSH
+    local key
+    for k, name in pairs(m.biome_names) do
+        if name == SWAMP_TASK then key = k end
+    end
+    if key == nil or MARSH == nil then return nil, "this world has none" end
+    -- The swamp is all the marsh joined to the marsh of its rooms: a player sees turf, not rooms,
+    -- and the rooms' lists miss every tile with something on it (m.biome gives such a tile on
+    -- the border to whichever biome lies to its left). Other turf inside it, under a set piece,
+    -- is not swamp.
+    local sw, tiles = {}, {}
+    for i = 0, N - 1 do
+        if m.pass[i] and m.listed[i] and m.biome[i] == key and m.tile[i] == MARSH then sw[i] = true; tiles[#tiles + 1] = i end
+    end
+    local at = 1
+    while at <= #tiles do
+        local i = tiles[at]
+        at = at + 1
+        for _, j in ipairs({ i - 1, i + 1, i - w, i + w }) do
+            if m.pass[j] and not sw[j] and m.tile[j] == MARSH then sw[j] = true; tiles[#tiles + 1] = j end
+        end
+    end
+    table.sort(tiles)
+    if #tiles < SWAMP_MIN then return nil, string.format("it has only %d tiles", #tiles) end
+
+    local border, gates, wide = ways_in(m, sw, tiles)
 
     -- the way through: from the widest side to each of the others
     local way, way_list = {}, {}
@@ -1797,6 +1807,27 @@ local function for_save(m, lines)
     return ROADS.to_save({ width = m.w, height = m.h }, lines)
 end
 
+-- Uncompromising Mode's Hooded Forest, which that mod keeps roads out of: how many sides of it have land, counted
+-- as for the swamp. nil: this world has none. One side: an edge of the land, and it stays road-free. Two or more:
+-- the way from one part of the land to another goes through it, and so may the roads (roads.lua).
+local function forest_sides(m, root)
+    if m.listed == nil then return nil end
+    local tasks = {}
+    for id, node in pairs(root:GetNodes(true)) do
+        local tags = type(node) == "table" and node.data and node.data.tags
+        for _, t in ipairs(type(tags) == "table" and tags or {}) do
+            if t == ROADS.THROUGH_TAG then tasks[tostring(id):match("^([^:]*)")] = true end
+        end
+    end
+    local set, tiles = {}, {}
+    for i = 0, m.N - 1 do
+        if m.pass[i] and tasks[m.biome_names[m.biome[i]] or ""] then set[i] = true; tiles[#tiles + 1] = i end
+    end
+    if #tiles == 0 then return nil end
+    local _, _, wide = ways_in(m, set, tiles)
+    return #wide, #tiles
+end
+
 -- The first road plan. Returns the network, or nil when the game's roads stay.
 local function join_roads(m, root, entities, lines, rng)
     if lines == nil then return nil end
@@ -1807,6 +1838,13 @@ local function join_roads(m, root, entities, lines, rng)
     local ok, g, s, new, saved = G.pcall(function()
         m.style = ROADS.STYLES[STYLE]
         if m.style == nil then return nil, "no road style " .. tostring(STYLE) end
+        local sides, tiles = forest_sides(m, root)
+        m.through = sides ~= nil and sides >= 2
+        if sides ~= nil then
+            log("roads: the Hooded Forest (%d tiles) %s", tiles, m.through
+                and string.format("lies between %d sides of the land: the roads take it as any ground", sides)
+                or "is an edge of the land: it stays road-free")
+        end
         local g, s = ROADS.plan(m, entities, root, lines, CLUTTER, rng, LANDMARKS)
         local new = g and ROADS.lines(g)
         return g, s, new, new and for_save(m, new)
@@ -1827,8 +1865,8 @@ local function join_roads(m, root, entities, lines, rng)
     log("roads: %d pieces joined into %d with %d new stretches (%d tiles of new road); %d small loops cut, %d zigzags straightened, %d stubs dropped, %d loose ends joined",
         s.before, s.after, s.joined, s.new, s.loops, s.bends, s.stubs, s.linked)
     if s.after > 1 then log("roads: %d pieces stay apart: between them is no land but what the game keeps roads out of, or no room for a road", s.after) end
-    log("roads: led around %d things that stay, %d stretches left over them; spawn portal: %s; %d tiles of road before, %d after",
-        s.mended, s.left, s.portal or "-", s.length_before, s.length)
+    log("roads: led around %d things that stay, %d stretches left over them; spawn portal: %s; %s%d tiles of road before, %d after",
+        s.mended, s.left, s.portal or "-", s.stone and "Moon Stone: " .. s.stone .. "; " or "", s.length_before, s.length)
     if (s.crossings or 0) > 0 then log("roads: %d of the new stretches cross ground the game keeps roads out of, to join pieces nothing else could", s.crossings) end
     mark_roads(m, new)
     new_roads, new_saved = new, saved

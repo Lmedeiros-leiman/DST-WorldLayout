@@ -263,18 +263,27 @@ root = { wormholeprefab = "wormhole", GetNodes = function()
     for k, id in ipairs(ids) do nodes[id] = { id = id, data = { tags = save.map.topology.nodes[k].tags } } end
     return nodes
 end }
+local hooded = {}     -- those of Uncompromising Mode's Hooded Forest: the mod's roads may take them where the forest is a way through
 for k, id in ipairs(ids) do
-    for _, t in pairs(save.map.topology.nodes[k].tags or {}) do
-        if t == "RoadPoison" then no_roads[id] = true end
-    end
+    local shut, open = false, false
+    for _, t in pairs(save.map.topology.nodes[k].tags or {}) do shut, open = shut or t == "RoadPoison", open or t == "hoodedcanopy" end
+    no_roads[id], hooded[id] = shut or nil, shut and open or nil
 end
 for k, id in ipairs(ids) do
     poly_x[id], poly_y[id] = {}, {}
     for j, p in ipairs(save.map.topology.nodes[k].poly) do poly_x[id][j], poly_y[id][j] = p[1] / 4 + w / 2, p[2] / 4 + h / 2 end
 end
+local function forest_said()   -- what the pass said of the Hooded Forest: "through", "edge" or nil
+    for _, l in ipairs(lines) do
+        if l:find("the Hooded Forest", 1, true) then return l:find("lies between", 1, true) and "through" or "edge" end
+    end
+end
 local made, second, third = forest_map.Generate("forest", "two", "three", nil, { overrides = { tumbleweed = tumbleweed_setting } })
 print = real_print
 assert(second == "two" and third == "three", "the wrapped Generate lost a return value")
+if forest_said() == "through" then
+    for id in pairs(hooded) do no_roads[id] = nil end
+end
 -- from here on `roads` are the saved ones
 roads = {}
 for _, r in pairs(made.map.roads) do
@@ -950,9 +959,10 @@ do
         grass sapling twigs flint rocks cutgrass flower flower_evil berrybush berrybush2 berrybush_juicy marsh_bush fireflies
         red_mushroom green_mushroom blue_mushroom carrot_planted cactus oasis_cactus houndbone rock1 rock2 rock_flintless rock_moon
         rock_ice goldnugget succulent_plant marbletree burntground_faded scorchedground driftwood_log driftwood_small1 driftwood_small2
-        seashell moon_tree sapling_moon rock_avocado_bush moonglass_rock bullkelp_beachedroot dead_sea_bones]]):gmatch("%S+") do PLANT[p] = true end
+        seashell moon_tree sapling_moon rock_avocado_bush moonglass_rock bullkelp_beachedroot dead_sea_bones hooded_fern]]):gmatch("%S+") do PLANT[p] = true end
     for p in ([[spawnpoint_multiplayer spawnpoint_master deerspawningground meteorspawner buzzardspawner tumbleweedspawner marshmist
-        grassgekko beefalo babybeefalo lightninggoat rabbit perd ghost backupcatcoonden bigshadowtentacle beefaloherd spawnpoint]]):gmatch("%S+") do OPEN[p] = true end
+        grassgekko beefalo babybeefalo lightninggoat rabbit perd ghost backupcatcoonden bigshadowtentacle beefaloherd spawnpoint
+        extracanopyspawner lightrays_canopy]]):gmatch("%S+") do OPEN[p] = true end
 
     -- nothing but plants and loose things is gone, and no more than the pass said
     local gone, said = 0, 0
@@ -1190,6 +1200,26 @@ do
         for _, l in ipairs(lines) do no_portal_ring = no_portal_ring or (l:find("rings, .- none by the spawn portal") ~= nil) end
         local portal_at = p and served("the spawn portal", { p }, PORTAL_NEAR, no_portal_ring) or -1
         if portal == "led there" or portal == "had one" then check(portal_at <= PORTAL_NEAR + 0.75, "the pass says the portal has a road, it is %.1f tiles away", portal_at) end
+        -- The Moon Stone gets a road where its ground takes one: Uncompromising Mode's Hooded Forest. Its room in
+        -- the game is road-free, and there the pass leads none to it.
+        local stone, stone_said = (ents.moonbase or {})[1], nil
+        for _, l in ipairs(lines) do stone_said = stone_said or l:match("Moon Stone: ([^;]*);") end
+        if stone ~= nil then
+            local x, y = tile_of(stone)
+            local room
+            for r = 0, 3 do   -- the Moon Stone stands on its set piece: the room is that of the listed tiles round it
+                for dy = -r, r do
+                    for dx = -r, r do room = room or room_of[(y + dy) * w + x + dx] end
+                end
+            end
+            if joined and hooded[room] and not no_roads[room] then
+                local at = served("the Moon Stone", { stone }, PORTAL_NEAR)
+                check(stone_said ~= nil or at <= PORTAL_NEAR + 0.75, "the pass said nothing of a road to the Moon Stone in the Hooded Forest, %.1f tiles from one", at)
+                if stone_said == "led there" then check(at <= PORTAL_NEAR + 0.75, "the pass says it led a road to the Moon Stone, it is %.1f tiles away", at) end
+            elseif no_roads[room] then
+                check(stone_said == nil, "the pass spoke of a road to a Moon Stone in a road-free room: %s", tostring(stone_said))
+            end
+        end
         local area_at = {}
         if opts.wormhole_areas and not kept and #markers >= 2 then
             local of = { {}, {}, {}, {} }
