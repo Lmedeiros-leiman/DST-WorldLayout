@@ -74,8 +74,9 @@ local MARGIN = 2           -- tiles kept off ground that was closed to the leads
 -- Moon Stone's room) may be crossed by a road that joins two pieces nothing else can join.
 local NEVER_CROSS = { ["Lightning Bluff"] = true }
 -- The rooms of Uncompromising Mode's Hooded Forest, a whole biome that mod keeps roads out of. That holds where the
--- forest is an edge of the land. Where it lies between two parts of the land (m.through, told by land.lua) the
--- mod's roads take it as any ground: else the land beyond it is cut off from the roads.
+-- forest is an edge of the land, and there no road crosses its road-free rooms either. Where it lies between two
+-- parts of the land (m.through, told by land.lua) the mod's roads take it as any ground: else the land beyond it
+-- is cut off from the roads.
 ROADS.THROUGH_TAG = "hoodedcanopy"
 
 -- things with no body to walk around: animals, and marks the game spawns from. A road may run over them.
@@ -369,7 +370,8 @@ local function ground(m, entities, root, clutter, rng)
         local open = false
         for _, t in ipairs(type(tags) == "table" and tags or {}) do shut, open = shut or t == "RoadPoison", open or t == ROADS.THROUGH_TAG end
         if shut and not (open and m.through) then
-            local never = NEVER_CROSS[tostring(id):match("^([^:]*)")] or false
+            -- (an edge forest is not crossed either: a road-free room of it is road-free for good)
+            local never = NEVER_CROSS[tostring(id):match("^([^:]*)")] or open
             local xs, ys = G.WorldSim:GetPointsForSite(id)
             for k = 1, type(xs) == "table" and #xs or 0 do
                 local i = floor(ys[k]) * w + floor(xs[k])

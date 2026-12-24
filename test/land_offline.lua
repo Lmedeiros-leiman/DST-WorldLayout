@@ -264,10 +264,11 @@ root = { wormholeprefab = "wormhole", GetNodes = function()
     return nodes
 end }
 local hooded = {}     -- those of Uncompromising Mode's Hooded Forest: the mod's roads may take them where the forest is a way through
+local canopy = {}     -- every room of that forest, road-free or not
 for k, id in ipairs(ids) do
     local shut, open = false, false
     for _, t in pairs(save.map.topology.nodes[k].tags or {}) do shut, open = shut or t == "RoadPoison", open or t == "hoodedcanopy" end
-    no_roads[id], hooded[id] = shut or nil, shut and open or nil
+    no_roads[id], hooded[id], canopy[id] = shut or nil, shut and open or nil, open or nil
 end
 for k, id in ipairs(ids) do
     poly_x[id], poly_y[id] = {}, {}
@@ -1015,6 +1016,39 @@ do
                     end
                     if #q > size then main, size = part, #q end
                 end
+            end
+        end
+        -- The Hooded Forest is a way through for certain when, with it taken out, the mainland falls into two or more
+        -- big parts that each touch it: then the pass must have said so (a forced "edge" would cut such a part off).
+        -- Worked out from the turf, not with the pass's count of sides.
+        do
+            local n_turf, turf, most = {}, nil, 0
+            for i, id in pairs(room_of) do
+                if canopy[id] then
+                    n_turf[tiles[i]] = (n_turf[tiles[i]] or 0) + 1
+                    if n_turf[tiles[i]] > most then turf, most = tiles[i], n_turf[tiles[i]] end
+                end
+            end
+            if turf ~= nil then
+                local function forest(i) return main[i] and (tiles[i] == turf or canopy[room_of[i]]) end
+                local seen, parts = {}, 0
+                for s0 in pairs(main) do
+                    if not seen[s0] and not forest(s0) then
+                        local q, k, touch = { s0 }, 1, {}
+                        seen[s0] = true
+                        while k <= #q do
+                            local i = q[k]; k = k + 1
+                            for _, j in ipairs({ i - 1, i + 1, i - w, i + w }) do
+                                if forest(j) then touch[j] = true
+                                elseif main[j] and not seen[j] then seen[j] = true; q[#q + 1] = j end
+                            end
+                        end
+                        local t = 0
+                        for _ in pairs(touch) do t = t + 1 end
+                        if #q >= 400 and t >= 6 then parts = parts + 1 end
+                    end
+                end
+                check(parts < 2 or forest_said() == "through", "the Hooded Forest parts the mainland in %d, the pass said %s", parts, tostring(forest_said()))
             end
         end
         local function samples(r, fn)   -- 20 to a tile
