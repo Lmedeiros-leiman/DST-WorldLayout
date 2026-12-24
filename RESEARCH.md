@@ -47,7 +47,7 @@ Moon Quay, Pearl's island and the Giant Whirlpool are placed at world generation
 - `map/ocean_gen.lua`: `Ocean_PlaceSetPieces` shuffles the pieces and places each with `PlaceOceanLayout`, which calls `findLayoutPositions(size, OCEAN_WATERFALL_MAX_DIST + 2, OCEAN_ROUGH, 1, min_dist)`. That scans rows from a random start tile and takes the first square where every tile (the layout plus `min_dist_from_land` around it) is unreserved `OCEAN_ROUGH`. It stays 16 tiles off the map border (`OCEAN_WATERFALL_MAX_DIST` is 14). Distance to land is never scored.
 - Rough ocean is what's left after the blend in `Ocean_ConvertImpassibleToWater`: tiles that aren't near land, aren't in a noise swell patch (`do_noise` turns open void into swell where its noise passes 0.55), and aren't ship graveyard. On a square map the biggest rough areas are the corners and edges. Nothing pulls the pieces toward land, so a corner is a likely outcome.
 - How far out rough starts: `do_groundfill` paints coastal tiles 1, 9, 17 and 25 tiles off the coast (`fillOffset` 8, `fillDepth` 4), and the blur (`sigma` 3, threshold 0.05) keeps swell beyond that. A one-dimensional model of the blur puts the first rough tile about 29 tiles off a straight coast. The blur itself is C++, so this is an estimate until measured on a generated world.
-- Footprints: `GetLayoutSize` is the layout's tile side, and the checked square adds `min_dist_from_land` on each side. Moon Quay is 36 tiles (46 checked, margin 5 from the default in `map/ocean_gen_config.lua`), the small Moon Quay 27 (37), Pearl's island 20 (20, margin 0 in `map/layouts.lua`), the Giant Whirlpool 10 (20, margin 5 in `map/layouts.lua`). Crab King is the `OceanSwell` room's piece, so it already sits closer in.
+- Footprints: `GetLayoutSize` is the layout's tile side, and the checked square adds `min_dist_from_land` on each side. Moon Quay's layout file is 36 tiles (46 checked, margin 5 from the default in `map/ocean_gen_config.lua`) and the small one 27 (37), but the game loads the small one under both names (see "Shallows around the islands"), Pearl's island 20 (20, margin 0 in `map/layouts.lua`), the Giant Whirlpool 10 (20, margin 5 in `map/layouts.lua`). Crab King is the `OceanSwell` room's piece, so it already sits closer in.
 - Each of the three adds a topology node (`add_topology`, room ids `StaticLayoutIsland:HermitcrabIsland`, `StaticLayoutIsland:MonkeyIsland`, `StaticLayoutIsland:OceanWhirlBigPortal`). `Ocean_PlaceSetPieces` returns the number tried, not the number placed, but the topology's `ids` list grows by one per placed piece, which is how a wrapper can tell.
 
 Frostjaw is different: `components/sharkboimanager.lua` builds the ice arena while the world runs, not at generation.
@@ -201,6 +201,96 @@ Local dedicated server, build 765779, `world_size = "medium"`, `loop = "never"`,
 - Retries (`PANIC: missing required prefab`) all named land pieces: vanilla `junk_pile_big`, `sculpture_bishop`, `statueglommer`, `balatro_machine`, `charlie_stage_post`, `terrariumchest`, and with Uncompromising Mode its `riceplantspawnerlarge` (layout `ricepatchlarge1` in its `densericepatch` room) and `wixie_clock` (land puzzle rooms). Vanilla runs without this mod fail on the same vanilla ones; `forest_map` populates all land (`PopulateVoronoi`) before any ocean step this mod hooks.
 
 Not tested yet: a generated world played in game (Moon Quay's docks walkable, pirates, Crab King's fight in a bay, Pearl's Scion arena), ARM under box64 timing, and the caves shard (it has no ocean; the hooks do nothing there).
+
+## Shallows around the islands: `modworldgenmain.lua`
+
+Option `island_shallows`, on by default, needs `ocean_pieces`. Read from build 768999.
+
+### What the game does
+
+- Order in `map/forest_map.lua`: the prefill pieces go onto the void (:887), `Ocean_ConvertImpassibleToWater` turns the void into water (:895), `PopulateOcean` runs the ocean rooms (:896), `MonkeyIsland_GenerateDocks` lays the docks (:897), the bunch spawners run (:932).
+- The conversion (`map/ocean_gen.lua:186`, numbers from `map/ocean_gen_config.lua`) runs these steps:
+  - Square fill (:210). Every tile that isn't land, lies within 4 tiles of land (`shallowRadius`) and has void or water 4 tiles away becomes coastal.
+  - Ground fill (:193). From each land tile, coastal tiles on a lattice 8 tiles apart, 4 deep (`fillOffset`, `fillDepth`): lines 1, 9, 17 and 25 tiles off the coast.
+  - Noise (:224). The void left over becomes swell where the noise passes 0.55, rough elsewhere, hazardous in the ship graveyard.
+  - Blend (:264). `WorldSim:GenerateBlendedMap(15, 3.0, data.ellevels, 1.0)` blurs a height picture of the tiles: coastal 0.9, swell 0.4, rough and hazardous 0, anything not listed (land, waterlog, brine) 1.0. A water tile becomes coastal above 0.45, swell above 0.05, rough or hazardous below. Waterlog and brine stay.
+  - Shoreline (:412) and the void ring at the border (:324), which also writes 2 rough tiles inside the ring, up to 16 tiles from the map's edge.
+- The square fill and the blend are why natural coasts grade. Over 12 test worlds, by tiles from land the game shaded itself: coastal 100% at 1 to 5, 80% at 6 to 10, 44% at 11 to 15, 18% at 16 to 20, 2% at 21 to 30 (swell 49%, rough 49% there).
+- Room pieces come later. `PopulateWaterType` (:708) places a room's `countstaticlayouts` (:726) and then scatters its props, room by room. Nothing shades the water again, so Moon Quay, Pearl's island, Crab King and the Whirlpool keep the water their layouts draw, in vanilla too. Vanilla puts them in rough water at the map's edge, where a ring of shallows in deep water reads as an island far out. Next to the mainland the same ring cuts across the mainland's own shading.
+- What the layouts draw (dumped from `map/static_layouts`): `hermitcrab_01` is 20 by 20, with 72 shore tiles and 140 coastal tiles around the land. `monkeyisland_01_small` is 27 by 27, a coastal disc around a 13-tile island. `crabking` is 10 by 10, a rounded square of swell. `oceanwhirlbigportal` is 10 by 10, hazardous.
+- Moon Quay is always the small layout. `map/layouts.lua:100` builds one `monkey_island_add_data` table and hands it to both `StaticLayout.Get` calls (:1123, :1124), and `map/static_layout.lua:43` fills the table it is given (`local layout = additionalProps or {}`). Both names end up the same table, holding the layout read last. Measured: a world 453 tiles wide, the log says `MonkeyIsland`, the disc in the save is 27 tiles wide.
+
+### What the water type changes in play
+
+- What the rooms scatter (`map/rooms/forest/terrain_ocean.lua`). Shore: wobster den spawners. Coastal: kelp, driftwood, message bottles, otter dens. Swell: sea stacks, shoals, wrecks and monuments, Crab King. Rough: sea stacks, barnacle spawners, Pearl, Moon Quay, the Whirlpool. Hazardous: debris. The spawners' bunches (`map/bunches.lua`, run at `forest_map.lua:932`) check the tile type again.
+- Fish: `prefabs/oceanfishdef.lua:1030` lists the schools by tile and season. `components/schoolspawner.lua:249` rolls gnarwails and sharks only on swell and rough.
+- Depth: `tiledefs.lua` gives each water an `ocean_depth` (coastal, shore, waterlog and brine shallow, swell basic, rough deep, hazardous very deep). Anchors take 2, 6, 8 or 10 (`TUNING.ANCHOR_DEPTH_TIMES`, `tuning.lua:4616`, `components/anchor.lua:101`), and the winch uses the same depths. Frostjaw's arena prefers the deepest water (`components/sharkboimanager.lua:717`).
+- Drowning: on shallow tiles (`tilegroups.lua:70`) a player pays a third of the penalty and drops fewer items (`components/drownable.lua:345`, :412).
+- Waves, ambient sound and sea birds follow the tile (`components/wavemanager.lua:184`, `components/ambientsound.lua:77`, `components/birdspawner.lua:28`).
+- Not tied to the water type: where a dock can be built (`components/map.lua:473`), Moon Quay's dock generator (`map/monkeyisland_worldgen.lua`, any ocean tile in the safe area), Crab King's ice, the pirate raids, message bottle treasure.
+
+So shallower water around an island means kelp and driftwood instead of sea stacks there, short anchor times, coastal fish, no gnarwails or sharks from schools at the island's edge, and the mild drowning penalty.
+
+### The rule
+
+The mod runs the game's blend again with the islands in it.
+
+1. Before the blend. `do_blend` is the only reader of `data.ellevels`, so the mod hands the conversion a stand-in config table whose `__index` copies the water around each planned island square the first time that field is read. At that moment the fills and the noise are done and the blur is not.
+2. After the conversion the mod copies the same windows again. That is the game's result.
+3. In `PopulateOcean`, after the mod has placed its room pieces and before any room scatters a prop, `shade_islands` writes the first copy back over the water around the islands (land stays), adds the coastal tiles the island's land would have started (ports of the square fill and the ground fill), calls the game's own `GenerateBlendedMap`, puts every tile back, and cuts the blurred levels with the game's two thresholds.
+4. A tile only gets shallower than the game left it. The plain water the island's own layout drew is the exception: it follows the same rule as the rest, so the disc and the ring stop being a separate shape. Land, shore tiles, waterlog, brine, the tiles of Crab King and the Whirlpool (placed after the conversion too) and everything within 16 tiles of the map's border stay as they are.
+
+The rooms then scatter onto the water as it ends up, the docks come after that, and the bunch spawners after those, as in the game. The rule draws no random number. It took 0.06 to 0.17 s a generation attempt on a medium world (4 measured).
+
+With the windows restored to the first copy and no island added, the blend gives back the game's own result. A temporary self-check compared the two in 16 generation attempts, over 14,327 to 16,816 plain water tiles each: 0 tiles differed in 10 attempts, and 45 to 178 in 6. The differing tiles were rough where the blend says swell or coastal. Where the check logged their place (5 of the 6) all lay within 11 tiles of the map's edge, which is the rough ring the game writes beside the border void after the blend. That is why the rule keeps 16 tiles off the border.
+
+If anything is missing (another mod replaced the conversion, the blend never read its levels, a window holds void) the mod logs it and leaves the water alone.
+
+### Crab King's pool (2026-12-24)
+
+His layout paints a 10 by 10 patch of swell with the corners cut, and a ring of sea stacks inside it. The game places him from the swell room, where the patch doesn't show. Next to land he sits in coastal water: in 10 of 12 test worlds the patch touched swell on one side already, in 2 it stood alone (seed 113 with swell 5 tiles off, seed 111 in a closed lagoon).
+
+`soften_pool` runs with the same option, after the room pieces are placed and before the islands are shaded:
+
+1. A tile is in the pool when its distance to his spawner plus the extras' value noise (1.5 tiles either way) is at most 5. Coastal tiles in the pool turn to swell. The layout's painted tiles outside it go back to the water that was there. So the middle 3.5 tiles are always his swell, and the edge wanders.
+2. The nearest swell or rough tile outside the pool within 14 tiles of him that a straight line can reach gets a channel: coastal tiles within 2.5 tiles of the line to it (the same noise added) turn to swell, except within 2 tiles of land and on another set piece's tiles. A line is open when every tile under it is deeper water already or coastal water the channel may turn; a target behind land or another piece is passed over for the next nearest. If none is open the log says so.
+3. The tiles of his square that are plain water again are handed to the island shading, which otherwise keeps off his whole square.
+
+The fight never reads the water type: `prefabs/crabking.lua` only calls `IsOceanAtPoint`. It draws no random number.
+
+Results on the server, option on: seed 113 put 9 tiles back, turned 6 to swell and dug 21 for the channel; seed 107 6, 0 and 4; seed 110 0, 4 and 0; seed 101 2, 8 and 0; seed 111 (the lagoon) 13, 0 and 0, so it stays a pond with a rounder edge. The islands' numbers in those five worlds are the same as before. Option off, seeds 107 and 113: the saves equal the earlier ones but for the session id.
+
+### Dropped
+
+- Placing the two islands at the prefill call, so the game shades them itself. The rooms' counts are only handed over in `PopulateOcean`, a room piece placed early can't fall back to vanilla's placement, and the layout's coastal disc would still stand as a clean ring.
+- A rule by distance and noise, as the ocean extras use around their turf. It draws rings and knows nothing of the mainland's shallows or the sea's swell patches.
+- A proxy around WorldSim for the whole conversion to catch the blend call: about 10 million extra Lua calls a world.
+- A Gaussian blur in Lua. The game's own call does the job once the tiles are put back for a moment.
+- Shading the Whirlpool, or turning Crab King's pool coastal. Their layouts draw hazardous water and swell on purpose (the Whirlpool is a hole, Crab King is a boss of the open sea).
+
+### Test results
+
+Local dedicated server, build 768999, medium world, `loop = "never"`, defaults. A helper mod ([test/seedmod](test/seedmod)) sets `SEED` before `worldgen_main.lua` reads it, so one seed gives one world: seed 101 twice with the code before this change gave saves with the same tiles and the same 13,498 entities.
+
+- Option off against the code before this change, seeds 101 to 108: the 8 pairs of save files are the same but for the session id (and the mod folder's name), two of them through 2 and 3 generation attempts. The same holds for one world with the option on and `ocean_pieces` off, where the option does nothing.
+- Option on against off, seeds 101 to 113, 12 worlds each. Water by tiles from the island's own ground, off then on:
+
+  | | 1 to 5 | 6 to 10 | 11 to 15 | 16 to 20 |
+  |---|---|---|---|---|
+  | Moon Quay, coastal (docks counted with it) | 93% → 100% | 38% → 77% | 18% → 58% | 34% → 53% |
+  | Moon Quay, rough or hazardous | 3% → 0% | 20% → 0% | 21% → 0% | 18% → 4% |
+  | Pearl, coastal | 61% → 100% | 26% → 86% | 43% → 74% | 51% → 64% |
+  | Pearl, rough or hazardous | 10% → 0% | 20% → 0% | 16% → 0% | 14% → 7% |
+
+  The rest is swell. Crab King's rings did not change (coastal 18% and 17% at 1 to 5, 69% and 66% at 6 to 10). Rough water within 4 tiles of an island's ground: 0 to 66 tiles a world off, 0 in all 12 on.
+- Shape, over 72 rays from each island's middle, by where the shallows end past the island's ground (median, then the middle 8 rays in 10): Moon Quay 8 tiles (7 to 10) off, 10 (7 to 22) on. Pearl 4 (3 to 6) off, 11 (7 to 28) on. Rays whose shallows run into other land without a break, a world: Moon Quay 4 of 72 off and 26 on, Pearl 8 and 41.
+- A world changes 1,758 to 2,908 tiles around the two islands, and redraws 0 to 81 of the islands' own water tiles.
+- The 9 seeds whose first attempt succeeded both ways are the same world up to the shading. In each: one `monkeyqueen`, `hermithouse_construction1`, `crabking_spawner` and `oceanwhirlbigportal`, at the same spot as with the option off, with the islands' own things (16 kinds checked); the only tiles that differ are water to another water (2,521 to 5,598) and dock against water; all four pieces reachable by sea from the open ocean; the water between each piece and other land the same (Moon Quay 17 to 24 tiles, Pearl 15 to 17, Crab King 14 to 15, Whirlpool 11 to 12).
+- What follows the shading draws from the same random stream on other water, so it comes out as another draw: the rooms' props, the docks with their huts, flags and cannons (66 to 132 dock tiles on, 70 to 125 off), the ocean extras. Means over the 9 worlds, off then on: coastal tiles 30,986 → 32,607, swell 35,602 → 34,815, rough 31,928 → 31,137; kelp 295 → 302, driftwood 96 → 98, otter dens 31 → 32, wobster dens 21 → 21, sea stacks 1,067 → 1,045, barnacles 112 → 107, shoals 7.9 → 7.1.
+- Props on water they don't belong on: no kelp, otter den, wobster den, bottle, shoal or spawner in any world. Driftwood 2.3 a world both ways. 2 sea stacks on coastal water in 9 worlds with the option on, both beside a salt pond the extras added, 38 and 167 tiles from the nearest island.
+- The 3 seeds that needed a retry (104, 105, 112) are other worlds with the option on, because the retry starts from another random state. They count in the ring table and not in the pairs.
+- `test/check.py` now measures the water around each island the mod placed, and fails a world with the option on that has rough water within 4 tiles of an island's ground or no `island shallows:` log line. All 24 worlds pass, with no Lua error.
+- Uncompromising Mode (2039181790, a copy of the live server's test cluster, seeds 201 and 202, option on): 2 attempts each (vanilla's `junk_pile_big` and `sculpture_bishop`), no Lua error, `check.py` passes, coastal 100% at 1 to 5 tiles around both islands and 69% to 100% at 6 to 10. That mod's ocean things all come from the rooms, so after the shading: `siren_teaser_picker` 3 (1 on swell, 2 on rough) and `ums_biometable` 1 on coastal and 1 on swell in both worlds, the same as in 4 worlds made with that mod before this change. Its flotsam stood on swell, rough or hazardous water but for 6 pieces in the two worlds, all within 4 tiles of an ocean extra's trees or salt, 80 tiles or more from either island.
 
 ## Wormhole areas and goose nests: `land.lua`
 

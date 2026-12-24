@@ -44,6 +44,16 @@ configuration_options = {
         default = true,
     },
     {
+        name = "island_shallows",
+        label = "Shallows around the ocean islands",
+        hover = "Redraw the water around Moon Quay and Pearl's island the way the game shades it around the mainland: shallow at the island, deeper further out, joined to the mainland's shallows where the two are close. Crab King's pool loses its straight sides and joins deeper water when some is near. Needs \"Ocean pieces near land\".",
+        options = {
+            { description = "Yes", data = true },
+            { description = "No", data = false },
+        },
+        default = true,
+    },
+    {
         name = "ocean_extras",
         label = "Things in the open ocean",
         hover = "Fill the emptiest open ocean with vanilla pieces: sunken treasure, wrecks, salt ponds and barnacle patches.",
