@@ -1192,7 +1192,8 @@ local function soften_pool(p, before, entitiesOut)
     end
     local freed = {}
     if cx == nil then return freed end
-    local water = { [WT.OCEAN_ROUGH] = true, [WT.OCEAN_SWELL] = true, [WT.OCEAN_COASTAL] = true }
+    local water = { [WT.OCEAN_ROUGH] = true, [WT.OCEAN_SWELL] = true, [WT.OCEAN_COASTAL] = true,
+        [WT.OCEAN_HAZARDOUS] = true }
     local lt, reach = state.layout_tiles, math.ceil(POOL_R + NOISE)
     local back, grown, dug = 0, 0, 0
     local function in_pool(x, y)
@@ -1222,42 +1223,69 @@ local function soften_pool(p, before, entitiesOut)
         end
     end
 
-    -- the nearest deeper water outside the pool, and the channel to it
+    -- the nearest deeper water outside the pool that a channel can reach, and the channel to it
     local ya, yb = math.max(EDGE + 1, math.floor(cy) - POOL_JOIN), math.min(h - EDGE - 1, math.ceil(cy) + POOL_JOIN)
     local xa, xb = math.max(EDGE + 1, math.floor(cx) - POOL_JOIN), math.min(w - EDGE - 1, math.ceil(cx) + POOL_JOIN)
-    local best, bx, by = POOL_JOIN, nil, nil
+    local deep = { [WT.OCEAN_SWELL] = true, [WT.OCEAN_ROUGH] = true }
+    local can = {}  -- per tile: may the channel turn it (not another piece's, not within two tiles of land)
+    local function can_dig(x, y)
+        local i = y * w + x
+        if can[i] == nil then
+            can[i] = free(x, y)
+            for yy = y - 2, y + 2 do
+                for xx = x - 2, x + 2 do
+                    if can[i] and G.IsLandTile(ws:GetTile(xx, yy)) then can[i] = false end
+                end
+            end
+        end
+        return can[i]
+    end
+    local targets = {}
     for y = ya, yb do
         for x = xa, xb do
-            local t = ws:GetTile(x, y)
-            if (t == WT.OCEAN_SWELL or t == WT.OCEAN_ROUGH) and not in_pool(x, y) then
-                local dd = math.sqrt((x - cx) ^ 2 + (y - cy) ^ 2)
-                if dd < best then best, bx, by = dd, x, y end
+            local dd = math.sqrt((x - cx) ^ 2 + (y - cy) ^ 2)
+            if dd <= POOL_JOIN and deep[ws:GetTile(x, y)] and not in_pool(x, y) then
+                targets[#targets + 1] = { dd, x, y }
             end
         end
     end
-    if bx then
-        local function near_land(x, y)
-            for yy = y - 2, y + 2 do
-                for xx = x - 2, x + 2 do
-                    if G.IsLandTile(ws:GetTile(xx, yy)) then return true end
-                end
-            end
-            return false
+    table.sort(targets, function(a, b)
+        if a[1] ~= b[1] then return a[1] < b[1] end
+        return a[3] * w + a[2] < b[3] * w + b[2]
+    end)
+    -- a way is open when every tile under the line to the target is deeper water already or
+    -- coastal water the channel may turn (those lie within a tile of the line, so it turns them)
+    local function open_way(t)
+        local n = math.ceil(t[1] * 2)
+        for k = 0, n do
+            local x = math.floor(cx + (t[2] - cx) * k / n + 0.5)
+            local y = math.floor(cy + (t[3] - cy) * k / n + 0.5)
+            local tile = ws:GetTile(x, y)
+            if not (deep[tile] or (tile == WT.OCEAN_COASTAL and can_dig(x, y))) then return false end
         end
-        local vx, vy = bx - cx, by - cy
+        return true
+    end
+    local to
+    for _, t in ipairs(targets) do
+        if open_way(t) then to = t; break end
+    end
+    if to then
+        local vx, vy = to[2] - cx, to[3] - cy
         for y = ya, yb do
             for x = xa, xb do
                 if ws:GetTile(x, y) == WT.OCEAN_COASTAL then
                     -- distance to the line from him to that tile
-                    local u = math.max(0, math.min(1, ((x - cx) * vx + (y - cy) * vy) / (best * best)))
+                    local u = math.max(0, math.min(1, ((x - cx) * vx + (y - cy) * vy) / (to[1] * to[1])))
                     local dd = math.sqrt((x - cx - u * vx) ^ 2 + (y - cy - u * vy) ^ 2)
-                    if dd + noise(x, y) <= CHANNEL and free(x, y) and not near_land(x, y) then
+                    if dd + noise(x, y) <= CHANNEL and can_dig(x, y) then
                         ws:SetTile(x, y, WT.OCEAN_SWELL)
                         dug = dug + 1
                     end
                 end
             end
         end
+    elseif #targets > 0 then
+        log("crab king's pool: deeper water near, but no open way to it")
     end
     log("crab king's pool: %d tiles of its edge put back, %d coastal tiles turned to swell, %d more in a channel to deeper water",
         back, grown, dug)

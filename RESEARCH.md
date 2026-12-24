@@ -253,7 +253,7 @@ His layout paints a 10 by 10 patch of swell with the corners cut, and a ring of 
 `soften_pool` runs with the same option, after the room pieces are placed and before the islands are shaded:
 
 1. A tile is in the pool when its distance to his spawner plus the extras' value noise (1.5 tiles either way) is at most 5. Coastal tiles in the pool turn to swell. The layout's painted tiles outside it go back to the water that was there. So the middle 3.5 tiles are always his swell, and the edge wanders.
-2. The nearest swell or rough tile outside the pool within 14 tiles of him gets a channel: coastal tiles within 2.5 tiles of the line to it (the same noise added) turn to swell, except within 2 tiles of land and on another set piece's tiles.
+2. The nearest swell or rough tile outside the pool within 14 tiles of him that a straight line can reach gets a channel: coastal tiles within 2.5 tiles of the line to it (the same noise added) turn to swell, except within 2 tiles of land and on another set piece's tiles. A line is open when every tile under it is deeper water already or coastal water the channel may turn; a target behind land or another piece is passed over for the next nearest. If none is open the log says so.
 3. The tiles of his square that are plain water again are handed to the island shading, which otherwise keeps off his whole square.
 
 The fight never reads the water type: `prefabs/crabking.lua` only calls `IsOceanAtPoint`. It draws no random number.

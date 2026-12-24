@@ -210,17 +210,33 @@ def check(tag):
                 fails.append(f"{name}: {deep} deep tiles within {SHALLOW_RADIUS} tiles of its ground")
             if shade and not shaded:
                 fails.append(f"{name}: the island shallows did not run")
-    # Crab King's pool, where the mod placed him with the option on: its edge is redrawn, and the
-    # middle of it (3 tiles round his spawner) must still be the swell his layout paints
+    # Crab King's pool, where the mod placed him with the option on: the middle of it (3 tiles round
+    # his spawner) is still the swell his layout paints, and when deeper water lies 8 to 12 tiles off
+    # the pool is joined to deeper water (its swell reaches past the 7 tiles the layout's patch can),
+    # unless the log says no way was open
     if shade and post is not None and any(re.search(r"\] CrabKing at \d+,\d+ \(", l) for l in last):
-        if not any("crab king's pool:" in l for l in last):
-            fails.append("Crab King's pool was not redrawn")
         for px, pz in e["crabking_spawner"]:
             fx, fy = px / 4 + w / 2, pz / 4 + h / 2
-            n = sum(1 for y in range(int(fy) - 4, int(fy) + 6) for x in range(int(fx) - 4, int(fx) + 6)
-                    if (x - fx) ** 2 + (y - fy) ** 2 <= 9 and post[y, x] == "c")
+            dist = np.hypot(np.arange(w)[None, :] - fx, np.arange(h)[:, None] - fy)
+            n = int(((dist <= 3) & (post != "s")).sum())
             if n:
-                fails.append(f"Crab King: {n} coastal tiles within 3 tiles of him")
+                fails.append(f"Crab King: {n} tiles within 3 tiles of him are not swell")
+            deepw = np.isin(post, ["s", "r", "h"])
+            seen = np.zeros(post.shape, bool)
+            q = deque([(int(round(fy)), int(round(fx)))])
+            seen[q[0]] = True
+            while q:
+                y, x = q.popleft()
+                for dy in (-1, 0, 1):
+                    for dx in (-1, 0, 1):
+                        ny, nx = y + dy, x + dx
+                        if 0 <= ny < h and 0 <= nx < w and deepw[ny, nx] and not seen[ny, nx] and dist[ny, nx] <= 20:
+                            seen[ny, nx] = True; q.append((ny, nx))
+            near = bool((deepw & (dist > 8) & (dist <= 12)).any())
+            joined = bool((seen & (dist > 7)).any())
+            res["crabking_pool"] = {"deeper_water_near": near, "joined": joined}
+            if near and not joined and not any("no open way" in l for l in last):
+                fails.append("Crab King's pool is not joined to the deeper water near it")
     extras = [(m.group(1), int(m.group(2)), int(m.group(3))) for m in
               (re.search(r"\] (\w+) at (\d+),(\d+) \(open ocean", l) for l in last) if m]
     if post is not None:
