@@ -1021,7 +1021,12 @@ local function shade_islands(pieces, freed)
         end
         return (ws:GenerateBlendedMap(d.kernel, d.sigma, d.data.ellevels, 1.0))
     end)
-    for _, i in ipairs(wrote) do ws:SetTile(i % w, math.floor(i / w), cur[i]) end
+    -- each on its own: one write that fails must not leave the rest in the water used for the blur
+    local stuck = 0
+    for _, i in ipairs(wrote) do
+        if not G.pcall(ws.SetTile, ws, i % w, math.floor(i / w), cur[i]) then stuck = stuck + 1 end
+    end
+    if stuck > 0 then log("island shallows: %d tiles could not be put back after the blend", stuck) end
     if not ok then G.error(el) end
 
     -- cut the level as do_blend does. Outside the islands' own squares only where it comes
@@ -1702,10 +1707,13 @@ G.PopulateOcean = function(spawnFn, entitiesOut, width, height, ocean_contents, 
     -- for a piece that fails still finds room), then let the rooms run
     local mine, pool, before = {}, nil, {}
     for _, t in ipairs(take) do
-        if ISLAND_SHALLOWS and t.p.key == "crabking" then G.pcall(snapshot, { { free_square(t.p) } }, 1, before) end
+        local read = ISLAND_SHALLOWS and t.p.key == "crabking" and G.pcall(snapshot, { { free_square(t.p) } }, 1, before)
         if place_room_piece(t, entitiesOut, width, height, min_dist, topology) then
             mine[#mine + 1] = t.p
-            if t.p.key == "crabking" then pool = t.p end
+            if read then pool = t.p end
+            if ISLAND_SHALLOWS and t.p.key == "crabking" and not read then
+                log("crab king's pool: the water under it could not be read, left as his layout draws it")
+            end
         end
     end
     if ISLAND_SHALLOWS then
