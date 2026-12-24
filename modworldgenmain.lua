@@ -967,7 +967,8 @@ local function shade_islands(pieces)
         end
         cells[#cells + 1] = i
         land[i] = G.IsLandTile(t)
-        if land[i] and not G.IsLandTile(pre[i]) then sources[#sources + 1] = i end
+        -- (an island the game placed for itself after a failed plan starts no shallows here: it would get a part of a ring)
+        if land[i] and own[i] and not G.IsLandTile(pre[i]) then sources[#sources + 1] = i end
     end
 
     -- the coastal tiles the islands' land would have started (ocean_gen.lua: squareFill and
@@ -1432,9 +1433,17 @@ G.Ocean_PlaceSetPieces = function(set_pieces, add_fn, obj_layout, populating_til
 end
 
 local vanilla_convert = G.Ocean_ConvertImpassibleToWater
+-- The island shallows hand the conversion a stand-in for its config, which has no keys of its own. The game's
+-- converter only reads fields, but another mod's wrapper around it might copy the table: so only the game's own gets it.
+local OWN_CONVERT = (function()
+    local ok, info = G.pcall(function() return G.debug.getinfo(vanilla_convert, "S") end)
+    return ok and info ~= nil and G.tostring(info.source):find("map/ocean_gen", 1, true) ~= nil
+end)()
 G.Ocean_ConvertImpassibleToWater = function(width, height, data, ...)
     local config = data
-    if ISLAND_SHALLOWS and state and data ~= nil then
+    if ISLAND_SHALLOWS and state and data ~= nil and not OWN_CONVERT then
+        log("island shallows: another mod wraps the ocean fill, skipped")
+    elseif ISLAND_SHALLOWS and state and data ~= nil then
         local ok, stand_in = G.pcall(watch_blend, data)
         if not ok then
             log("error before the ocean fill: %s", tostring(stand_in))
