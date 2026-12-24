@@ -210,6 +210,17 @@ def check(tag):
                 fails.append(f"{name}: {deep} deep tiles within {SHALLOW_RADIUS} tiles of its ground")
             if shade and not shaded:
                 fails.append(f"{name}: the island shallows did not run")
+    # Crab King's pool, where the mod placed him with the option on: its edge is redrawn, and the
+    # middle of it (3 tiles round his spawner) must still be the swell his layout paints
+    if shade and post is not None and any(re.search(r"\] CrabKing at \d+,\d+ \(", l) for l in last):
+        if not any("crab king's pool:" in l for l in last):
+            fails.append("Crab King's pool was not redrawn")
+        for px, pz in e["crabking_spawner"]:
+            fx, fy = px / 4 + w / 2, pz / 4 + h / 2
+            n = sum(1 for y in range(int(fy) - 4, int(fy) + 6) for x in range(int(fx) - 4, int(fx) + 6)
+                    if (x - fx) ** 2 + (y - fy) ** 2 <= 9 and post[y, x] == "c")
+            if n:
+                fails.append(f"Crab King: {n} coastal tiles within 3 tiles of him")
     extras = [(m.group(1), int(m.group(2)), int(m.group(3))) for m in
               (re.search(r"\] (\w+) at (\d+),(\d+) \(open ocean", l) for l in last) if m]
     if post is not None:

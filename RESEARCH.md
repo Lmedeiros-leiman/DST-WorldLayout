@@ -246,13 +246,27 @@ With the windows restored to the first copy and no island added, the blend gives
 
 If anything is missing (another mod replaced the conversion, the blend never read its levels, a window holds void) the mod logs it and leaves the water alone.
 
+### Crab King's pool (2026-12-24)
+
+His layout paints a 10 by 10 patch of swell with the corners cut, and a ring of sea stacks inside it. The game places him from the swell room, where the patch doesn't show. Next to land he sits in coastal water: in 10 of 12 test worlds the patch touched swell on one side already, in 2 it stood alone (seed 113 with swell 5 tiles off, seed 111 in a closed lagoon).
+
+`soften_pool` runs with the same option, after the room pieces are placed and before the islands are shaded:
+
+1. A tile is in the pool when its distance to his spawner plus the extras' value noise (1.5 tiles either way) is at most 5. Coastal tiles in the pool turn to swell. The layout's painted tiles outside it go back to the water that was there. So the middle 3.5 tiles are always his swell, and the edge wanders.
+2. The nearest swell or rough tile outside the pool within 14 tiles of him gets a channel: coastal tiles within 2.5 tiles of the line to it (the same noise added) turn to swell, except within 2 tiles of land and on another set piece's tiles.
+3. The tiles of his square that are plain water again are handed to the island shading, which otherwise keeps off his whole square.
+
+The fight never reads the water type: `prefabs/crabking.lua` only calls `IsOceanAtPoint`. It draws no random number.
+
+Results on the server, option on: seed 113 put 9 tiles back, turned 6 to swell and dug 21 for the channel; seed 107 6, 0 and 4; seed 110 0, 4 and 0; seed 101 2, 8 and 0; seed 111 (the lagoon) 13, 0 and 0, so it stays a pond with a rounder edge. The islands' numbers in those five worlds are the same as before. Option off, seeds 107 and 113: the saves equal the earlier ones but for the session id.
+
 ### Dropped
 
 - Placing the two islands at the prefill call, so the game shades them itself. The rooms' counts are only handed over in `PopulateOcean`, a room piece placed early can't fall back to vanilla's placement, and the layout's coastal disc would still stand as a clean ring.
 - A rule by distance and noise, as the ocean extras use around their turf. It draws rings and knows nothing of the mainland's shallows or the sea's swell patches.
 - A proxy around WorldSim for the whole conversion to catch the blend call: about 10 million extra Lua calls a world.
 - A Gaussian blur in Lua. The game's own call does the job once the tiles are put back for a moment.
-- Crab King and the Whirlpool. Their layouts draw swell and hazardous water on purpose (the fight wants sea stacks' water, the Whirlpool is a hole). In a shallow bay Crab King's pool shows as a rounded square of swell, 10 tiles wide.
+- Shading the Whirlpool, or turning Crab King's pool coastal. Their layouts draw hazardous water and swell on purpose (the Whirlpool is a hole, Crab King is a boss of the open sea).
 
 ### Test results
 

@@ -932,7 +932,7 @@ local function watch_blend(data)
     end })
 end
 
-local function shade_islands(pieces)
+local function shade_islands(pieces, freed)
     local d = state.depth
     state.depth = nil
     if d == nil then return end
@@ -1040,8 +1040,9 @@ local function shade_islands(pieces)
                     seen[i] = true
                     local k = y * 100000 + x
                     -- another piece placed after the conversion: its drawn water stays
-                    local other = not own[i] and (lt[k] == 2 or lt[k - 1] == 2 or lt[k - 100000] == 2
-                        or lt[k - 100001] == 2)
+                    -- (but not the part of Crab King's square that is plain water again)
+                    local other = not own[i] and not freed[i] and (lt[k] == 2 or lt[k - 1] == 2
+                        or lt[k - 100000] == 2 or lt[k - 100001] == 2)
                     if not other then
                         local lvl = el[i]
                         local want = (lvl > d.shallow and COASTAL) or (lvl > d.medium and SWELL) or base
@@ -1121,6 +1122,22 @@ end
 -- distance shifted by smooth noise (+-NOISE, varying over NOISE_CELL tiles) so the edge wanders
 -- like vanilla's blend instead of tracing the turf
 local COASTAL_TO, SWELL_TO, NOISE, NOISE_CELL = 2, 3.5, 1.5, 4
+-- value noise: corners every NOISE_CELL tiles, bilinear in between. Corner values come from
+-- a hash of the map cell, not math.random, so the shading leaves worldgen's random stream
+-- (and everything placed after it) as it was.
+local function noise_corner(i, j)
+    local v = math.sin(i * 12.9898 + j * 78.233) * 43758.5453
+    return ((v - math.floor(v)) * 2 - 1) * NOISE
+end
+local function noise(x, y)
+    local fx, fy = x / NOISE_CELL, y / NOISE_CELL
+    local i, j = math.floor(fx), math.floor(fy)
+    local u, v = fx - i, fy - j
+    local a = noise_corner(i, j) * (1 - u) + noise_corner(i + 1, j) * u
+    local b = noise_corner(i, j + 1) * (1 - u) + noise_corner(i + 1, j + 1) * u
+    return a * (1 - v) + b * v
+end
+
 local function blend_extra(ws, w, h, x0, y0, x1, y1, before)
     local WT = G.WORLD_TILES
     local rank = { [WT.OCEAN_ROUGH] = 1, [WT.OCEAN_SWELL] = 2, [WT.OCEAN_COASTAL] = 3, [WT.OCEAN_COASTAL_SHORE] = 4 }
@@ -1134,21 +1151,6 @@ local function blend_extra(ws, w, h, x0, y0, x1, y1, before)
     end
     if #src == 0 then return end
     local B = math.ceil(SWELL_TO + NOISE)
-    -- value noise: corners every NOISE_CELL tiles, bilinear in between. Corner values come from
-    -- a hash of the map cell, not math.random, so the shading leaves worldgen's random stream
-    -- (and everything placed after it) as it was.
-    local function corner(i, j)
-        local v = math.sin(i * 12.9898 + j * 78.233) * 43758.5453
-        return ((v - math.floor(v)) * 2 - 1) * NOISE
-    end
-    local function noise(x, y)
-        local fx, fy = x / NOISE_CELL, y / NOISE_CELL
-        local i, j = math.floor(fx), math.floor(fy)
-        local u, v = fx - i, fy - j
-        local a = corner(i, j) * (1 - u) + corner(i + 1, j) * u
-        local b = corner(i, j + 1) * (1 - u) + corner(i + 1, j + 1) * u
-        return a * (1 - v) + b * v
-    end
     for y = math.max(0, y0 - B), math.min(h - 1, y1 + B) do
         for x = math.max(0, x0 - B), math.min(w - 1, x1 + B) do
             local t = ws:GetTile(x, y)
@@ -1165,6 +1167,101 @@ local function blend_extra(ws, w, h, x0, y0, x1, y1, before)
             end
         end
     end
+end
+
+-- Crab King's pool (option island_shallows). His layout paints a patch of swell ten tiles wide
+-- with straight sides. The game puts him out in the swell, where that doesn't show; next to
+-- land he sits in coastal water and the patch reads as a stamp. Keep the middle and let the
+-- edge wander like the game's own water lines: within POOL_R tiles of him (shifted by the
+-- noise) coastal water turns to swell, past that the painted water goes back to what was there.
+-- A pool left alone in coastal water with deeper water close by gets a channel to it, so it is
+-- an arm of the deep and not a pond: from him to the nearest swell or rough tile within
+-- POOL_JOIN tiles, CHANNEL tiles to each side (shifted by the noise), never within two tiles of land.
+-- The fight only asks whether a point is ocean (prefabs/crabking.lua), never which water.
+-- `before`: the tiles of his square before the layout went in. Returns the tiles of the square
+-- that are plain water again, for the island shallows to shade like any other.
+local POOL_R, POOL_JOIN, CHANNEL = 5, 14, 2.5
+local function soften_pool(p, before, entitiesOut)
+    local ws, WT = G.WorldSim, G.WORLD_TILES
+    local w, h = ws:GetWorldSize()
+    local x0, y0, x1, y1 = free_square(p)
+    local cx, cy  -- his spawner, the middle of the layout, in tiles
+    for _, e in ipairs(entitiesOut.crabking_spawner or {}) do
+        local ex, ey = e.x / 4 + w / 2, e.z / 4 + h / 2
+        if ex >= x0 and ex <= x1 + 1 and ey >= y0 and ey <= y1 + 1 then cx, cy = ex, ey end
+    end
+    local freed = {}
+    if cx == nil then return freed end
+    local water = { [WT.OCEAN_ROUGH] = true, [WT.OCEAN_SWELL] = true, [WT.OCEAN_COASTAL] = true }
+    local lt, reach = state.layout_tiles, math.ceil(POOL_R + NOISE)
+    local back, grown, dug = 0, 0, 0
+    local function in_pool(x, y)
+        local dx, dy = x - cx, y - cy
+        return math.sqrt(dx * dx + dy * dy) + noise(x, y) <= POOL_R
+    end
+    -- not on a tile another set piece holds (a layout writes one row and column past the
+    -- tiles it reserves); his own square is his
+    local function free(x, y)
+        local k = y * 100000 + x
+        return before[y * w + x] ~= nil or not (lt[k] or lt[k - 1] or lt[k - 100000] or lt[k - 100001])
+    end
+    for y = math.max(EDGE + 1, math.floor(cy) - reach), math.min(h - EDGE - 1, math.ceil(cy) + reach) do
+        for x = math.max(EDGE + 1, math.floor(cx) - reach), math.min(w - EDGE - 1, math.ceil(cx) + reach) do
+            local i, t = y * w + x, ws:GetTile(x, y)
+            local was = before[i]
+            if not in_pool(x, y) then
+                if was ~= nil then freed[i] = true end
+                if was ~= nil and was ~= t and water[was] and water[t] then
+                    ws:SetTile(x, y, was)
+                    back = back + 1
+                end
+            elseif t == WT.OCEAN_COASTAL and free(x, y) then
+                ws:SetTile(x, y, WT.OCEAN_SWELL)
+                grown = grown + 1
+            end
+        end
+    end
+
+    -- the nearest deeper water outside the pool, and the channel to it
+    local ya, yb = math.max(EDGE + 1, math.floor(cy) - POOL_JOIN), math.min(h - EDGE - 1, math.ceil(cy) + POOL_JOIN)
+    local xa, xb = math.max(EDGE + 1, math.floor(cx) - POOL_JOIN), math.min(w - EDGE - 1, math.ceil(cx) + POOL_JOIN)
+    local best, bx, by = POOL_JOIN, nil, nil
+    for y = ya, yb do
+        for x = xa, xb do
+            local t = ws:GetTile(x, y)
+            if (t == WT.OCEAN_SWELL or t == WT.OCEAN_ROUGH) and not in_pool(x, y) then
+                local dd = math.sqrt((x - cx) ^ 2 + (y - cy) ^ 2)
+                if dd < best then best, bx, by = dd, x, y end
+            end
+        end
+    end
+    if bx then
+        local function near_land(x, y)
+            for yy = y - 2, y + 2 do
+                for xx = x - 2, x + 2 do
+                    if G.IsLandTile(ws:GetTile(xx, yy)) then return true end
+                end
+            end
+            return false
+        end
+        local vx, vy = bx - cx, by - cy
+        for y = ya, yb do
+            for x = xa, xb do
+                if ws:GetTile(x, y) == WT.OCEAN_COASTAL then
+                    -- distance to the line from him to that tile
+                    local u = math.max(0, math.min(1, ((x - cx) * vx + (y - cy) * vy) / (best * best)))
+                    local dd = math.sqrt((x - cx - u * vx) ^ 2 + (y - cy - u * vy) ^ 2)
+                    if dd + noise(x, y) <= CHANNEL and free(x, y) and not near_land(x, y) then
+                        ws:SetTile(x, y, WT.OCEAN_SWELL)
+                        dug = dug + 1
+                    end
+                end
+            end
+        end
+    end
+    log("crab king's pool: %d tiles of its edge put back, %d coastal tiles turned to swell, %d more in a channel to deeper water",
+        back, grown, dug)
+    return freed
 end
 
 local function place_extras(entitiesOut, width, height, topology)
@@ -1575,13 +1672,22 @@ G.PopulateOcean = function(spawnFn, entitiesOut, width, height, ocean_contents, 
     end
     -- place the room pieces first, on ocean no room has populated yet (so the vanilla fallback
     -- for a piece that fails still finds room), then let the rooms run
-    local mine = {}
+    local mine, pool, before = {}, nil, {}
     for _, t in ipairs(take) do
-        if place_room_piece(t, entitiesOut, width, height, min_dist, topology) then mine[#mine + 1] = t.p end
+        if ISLAND_SHALLOWS and t.p.key == "crabking" then G.pcall(snapshot, { { free_square(t.p) } }, 1, before) end
+        if place_room_piece(t, entitiesOut, width, height, min_dist, topology) then
+            mine[#mine + 1] = t.p
+            if t.p.key == "crabking" then pool = t.p end
+        end
     end
     if ISLAND_SHALLOWS then
         -- before the rooms run, so what they spawn matches the water it stands in
-        local oks, errs = G.pcall(shade_islands, mine)
+        local freed = {}
+        if pool then
+            local okp, got = G.pcall(soften_pool, pool, before, entitiesOut)
+            if okp then freed = got else log("error softening crab king's pool: %s", tostring(got)) end
+        end
+        local oks, errs = G.pcall(shade_islands, mine, freed)
         if not oks then log("error shading the islands' water: %s", tostring(errs)) end
     end
     local marks = entity_marks(entitiesOut)
