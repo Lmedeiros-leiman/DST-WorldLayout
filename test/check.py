@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """check.py <dir/> <tag>...: per generated world, count the ocean pieces in the save and measure how far
-Moon Quay, its docks, Pearl, Crab King and the Whirlpool sit from the land that existed before they were placed.
+Moon Quay, its docks, Pearl, Crab King and the Whirlpool sit from the land that existed before they were placed,
+and what water lies around the two islands.
 Needs debug_map = true (the "pre" and "post" tile maps come from the log)."""
 import re, sys
 from collections import deque
@@ -16,6 +17,7 @@ SLACK = 2              # free tiles around a planned square (SLACK)
 PEARL_MARGIN = 10      # HermitcrabIsland's water margin (piece_list)
 EXTRA_CLEAR = 18       # an extra's center: tiles from land and the border void (EXTRA_CLEAR)
 EXTRA_SPACING = 36     # an extra's center: no other extra center within this (EXTRA_SPACING)
+SHALLOW_RADIUS = 4     # map/ocean_gen_config.lua shallowRadius: the game's coastal fill around land
 # Great Tree Trunks per Waterlogged layout (piece_list / MINOR_POOL comments)
 TRUNKS = {"Waterlogged1": 3, "Waterlogged2": 3, "Waterlogged3": 2, "Waterlogged4": 2}
 # layout side in tiles (layout_side: rows of the BG_TILES layer in map/static_layouts/*.lua)
@@ -59,6 +61,18 @@ def land_dist(pre):
                 if 0 <= ny < h and 0 <= nx < w and d[ny, nx] < 0:
                     d[ny, nx] = d[y, x] + 1; q.append((ny, nx))
     return d
+
+
+def within(mask, r):
+    """tiles at most r (chessboard) from the mask"""
+    out = mask.copy()
+    for _ in range(r):
+        p = np.pad(out, 1)
+        out = np.zeros_like(mask)
+        for dy in (0, 1, 2):
+            for dx in (0, 1, 2):
+                out |= p[dy:dy + mask.shape[0], dx:dx + mask.shape[1]]
+    return out
 
 
 def mod_error(l):
@@ -167,6 +181,35 @@ def check(tag):
             n = int((pre[max(0, y0 - r):y0 + s + r, max(0, x0 - r):x0 + s + r] == "L").sum())
             if n:
                 fails.append(f"Pearl has {n} land tiles within {PEARL_MARGIN} tiles of its layout")
+    # island shallows: the water around the ground of Moon Quay and Pearl's island where the mod placed
+    # them (ground in "post" that wasn't in "pre"; docks are drawn "d"). Share of coastal water 1 to 5
+    # and 6 to 10 tiles out, and deep water within the game's coastal fill, which the option rules out.
+    shade = opts.get("island_shallows") == "true"
+    if post is not None:
+        res["island_water"] = {}
+        shaded = any("island shallows:" in l and "skipped" not in l for l in last)
+        for l in last:
+            m = re.search(r"\] (MonkeyIsland(?:Small)?|HermitcrabIsland) at (\d+),(\d+) \(", l)
+            if not m:
+                continue
+            name, cx, cy = m.group(1), int(m.group(2)), int(m.group(3))
+            ground = (post == "L") & (pre != "L")
+            box = np.zeros(ground.shape, bool)
+            box[max(0, cy - 22):cy + 23, max(0, cx - 22):cx + 23] = True
+            ground &= box
+            if not ground.any():
+                fails.append(f"{name}: no island ground at {cx},{cy}")
+                continue
+            water = np.isin(post, ["c", "s", "r", "h"])
+            r5, r10 = within(ground, 5), within(ground, 10)
+            a, b = water & r5, water & r10 & ~r5
+            deep = int((within(ground, SHALLOW_RADIUS) & np.isin(post, ["r", "h"])).sum())
+            res["island_water"][name] = {"coastal_1_5": round(float((post[a] == "c").mean()), 2),
+                                         "coastal_6_10": round(float((post[b] == "c").mean()), 2), "deep_within_4": deep}
+            if shade and deep:
+                fails.append(f"{name}: {deep} deep tiles within {SHALLOW_RADIUS} tiles of its ground")
+            if shade and not shaded:
+                fails.append(f"{name}: the island shallows did not run")
     extras = [(m.group(1), int(m.group(2)), int(m.group(3))) for m in
               (re.search(r"\] (\w+) at (\d+),(\d+) \(open ocean", l) for l in last) if m]
     if post is not None:
