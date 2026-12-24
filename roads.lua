@@ -73,12 +73,19 @@ local MARGIN = 2           -- tiles kept off ground that was closed to the leads
 -- Tasks whose road-free rooms no road ever enters. The other road-free rooms (the bee and goose blockers, the
 -- Moon Stone's room) may be crossed by a road that joins two pieces nothing else can join.
 local NEVER_CROSS = { ["Lightning Bluff"] = true }
+-- The rooms of Uncompromising Mode's Hooded Forest, a whole biome that mod keeps roads out of. That holds where the
+-- forest is an edge of the land, and there no road crosses its road-free rooms either. Where it lies between two
+-- parts of the land (m.through, told by land.lua) the mod's roads take it as any ground: else the land beyond it
+-- is cut off from the roads.
+ROADS.THROUGH_TAG = "hoodedcanopy"
 
 -- things with no body to walk around: animals, and marks the game spawns from. A road may run over them.
 local OPEN = {}
 for _, p in ipairs({ "spawnpoint_multiplayer", "spawnpoint_master", "deerspawningground", "meteorspawner", "buzzardspawner",
     "tumbleweedspawner", "marshmist", "grassgekko", "beefalo", "babybeefalo", "lightninggoat", "rabbit", "perd", "ghost",
-    "backupcatcoonden", "bigshadowtentacle", "beefaloherd", "spawnpoint", "wormhole_MARKER" }) do OPEN[p] = true end
+    "backupcatcoonden", "bigshadowtentacle", "beefaloherd", "spawnpoint", "wormhole_MARKER",
+    "extracanopyspawner", "lightrays_canopy",   -- Uncompromising Mode: the shade and the light rays of the Hooded Forest
+}) do OPEN[p] = true end
 
 local floor, sqrt, abs, max, min, huge = math.floor, math.sqrt, math.abs, math.max, math.min, math.huge
 
@@ -360,9 +367,11 @@ local function ground(m, entities, root, clutter, rng)
     for id, node in pairs(root:GetNodes(true)) do
         local tags = type(node) == "table" and node.data and node.data.tags
         local shut = false
-        for _, t in ipairs(type(tags) == "table" and tags or {}) do shut = shut or t == "RoadPoison" end
-        if shut then
-            local never = NEVER_CROSS[tostring(id):match("^([^:]*)")] or false
+        local open = false
+        for _, t in ipairs(type(tags) == "table" and tags or {}) do shut, open = shut or t == "RoadPoison", open or t == ROADS.THROUGH_TAG end
+        if shut and not (open and m.through) then
+            -- (an edge forest is not crossed either: a road-free room of it is road-free for good)
+            local never = NEVER_CROSS[tostring(id):match("^([^:]*)")] or open
             local xs, ys = G.WorldSim:GetPointsForSite(id)
             for k = 1, type(xs) == "table" and #xs or 0 do
                 local i = floor(ys[k]) * w + floor(xs[k])
@@ -1768,8 +1777,13 @@ function ROADS.plan(m, entities, root, lines, clutter, rng, landmarks)
                 goals[#goals + 1] = { prefab, ring(m, i, 3, 6, 0, {}) }
             end
         end
+        -- the Moon Stone, where a road may get to it: the game's own room for it is road-free, a Hooded Forest the roads go through is not
+        local stone = (m.at["moonbase"] or {})[1]
+        local to_stone = stone ~= nil and not m.poison[stone] and road_near(on, m.w, stone, PORTAL_NEAR) == huge and #goals + 1
+        if to_stone then goals[to_stone] = { "moonbase", ring(m, stone, 3, 6, 0, {}) } end
         local len, reached
         s.joined, s.new, reached = join(m, g, goals)
+        if to_stone then s.stone = reached[to_stone] and "led there" or "not reached" end
         if not to_portal then s.portal = portal and "had one" or "no portal"
         else s.portal = reached[1] and "led there" or "not reached" end
         for _, v in pairs(reached) do keep[v] = true end

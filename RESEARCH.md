@@ -457,6 +457,14 @@ Since 2026-12-23, between steps 3 and 4: pieces still apart are joined once more
 
 Two more changes to `touch` came from test worlds where two roads ran side by side and shut in a strip of land without making a loop the plan could see: two points of different roads under 2 tiles apart become one, and a road is led through a point of another within 2 tiles of it also when that point lies near one of the road's own ends.
 
+### Uncompromising Mode's Hooded Forest (2026-12-24)
+
+- **What that mod does.** Every room of its task `GiantTrees` carries the tag `hoodedcanopy`, and all but `WalrusGiantTrees` carry `RoadPoison` too (`scripts/map/rooms/forest/gianttreesrooms.lua`, v1.5.5.0). The Moon Stone's room there is `MoonBaseGiantTrees`. So the game draws no road in the forest, and in 14 saved worlds the mod's roads had none there either, but for two crossings.
+- **What stopped a crossing.** The forest holds a `hooded_fern`, an `extracanopyspawner` (shade, no body, tag `NOBLOCK`) or a `lightrays_canopy` on about one tile in four, and the road step took each for a thing that stays. Now the fern is a plant a road removes (`CLUTTER`), and the two canopy marks are run over and left where they are (`OPEN`).
+- **The owner's rule.** The forest stays road-free, as that mod has it, unless it is a way through: land on two or more sides, counted with the swamp's own step (`ways_in`: ways in more than 30 walking tiles from each other, each 3 tiles wide or more with 100 tiles of land behind). Then `m.through` is set and `ground` leaves the rooms with `hoodedcanopy` out of the road-free ground. Everything else follows from that: the pieces are joined through it, the rings count it as a biome, and the joined style leads a branch to the Moon Stone when it stands on ground a road may take (never in the plain game, where its room is road-free).
+- **Measured on 14 saved worlds with that mod**, joined and rings, against the build before: 4 forests are an edge and get no road, as before. 10 are a way through. Joined: 9 of the 10 have a road within 6 tiles of the Moon Stone (before: 1), with 1 to 128 road tiles in the forest; in the tenth the only way to the forest is the Oasis desert. Rings: 8 of the 10 get a loop in the forest (195 to 302 tiles of it). The 34 plain worlds come out the same to the byte, roads and things.
+- **Side effect.** With the fern a plant, a wormhole end finds room in the forest more often: one world that used to fall back to the game's wormholes ("no room for three ends" five times) now gets its four areas, two ends in the forest. The canopy marks still rule most of the forest out for wormholes; that is not changed here.
+
 ### Styles
 
 `ROADS.STYLES` holds what each style does. `joined` is the default. Medians over the same 42 saves (land pass option defaults, `test/land_offline.lua style=<name>`):
