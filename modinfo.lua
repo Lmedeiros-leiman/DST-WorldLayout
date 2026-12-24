@@ -44,6 +44,16 @@ configuration_options = {
         default = true,
     },
     {
+        name = "island_shallows",
+        label = "Shallows around the ocean islands",
+        hover = "Redraw the water around Moon Quay and Pearl's island the way the game shades it around the mainland: shallow at the island, deeper further out, joined to the mainland's shallows where the two are close. Crab King's pool loses its straight sides and joins deeper water when some is near. Needs \"Ocean pieces near land\".",
+        options = {
+            { description = "Yes", data = true },
+            { description = "No", data = false },
+        },
+        default = true,
+    },
+    {
         name = "ocean_extras",
         label = "Things in the open ocean",
         hover = "Fill the emptiest open ocean with vanilla pieces: sunken treasure, wrecks, salt ponds and barnacle patches.",
@@ -67,23 +77,100 @@ configuration_options = {
         default = 3,
     },
     {
-        name = "debug_map",
-        label = "Debug: tile map in the log",
-        hover = "Print the generated tile map to the server log. For testing only.",
-        options = {
-            { description = "No", data = false },
-            { description = "Yes", data = true },
-        },
-        default = false,
-    },
-    {
-        name = "hide_from_server_list",
-        label = "Hide from the server list",
-        hover = "Leave this mod out of the mod list players see in the server browser.",
+        name = "wormhole_areas",
+        label = "Wormhole areas",
+        hover = "Replace the 8 randomly linked wormholes with 12 in four areas of the mainland. Every area has three wormholes, one to each of the other areas.",
         options = {
             { description = "Yes", data = true },
             { description = "No", data = false },
         },
         default = true,
+    },
+    {
+        name = "island_wormhole",
+        label = "Rare island wormhole",
+        hover = "In a few worlds, one wormhole leads to Moon Quay, Pearl's island or Lunar Island instead of another area. Needs \"Wormhole areas\".",
+        options = {
+            { description = "Never", data = 0 },
+            { description = "1 world in 100", data = 1 },
+            { description = "Always", data = 100 },
+        },
+        default = 1,
+    },
+    {
+        name = "tusk_overpopulation",
+        label = "Rare MacTusk overpopulation",
+        hover = "In a few worlds, every MacTusk camp becomes a village of five camps packed together, so a world with 3 camps has 15.",
+        options = {
+            { description = "Never", data = 0 },
+            { description = "1 world in 100", data = 1 },
+            { description = "Always", data = 100 },
+        },
+        default = 1,
+    },
+    {
+        name = "arena_wormhole",
+        label = "Wormhole shuts in the Scion fight",
+        hover = "While Wagstaff's Celestial Scion fight holds players in its arena, a wormhole in or next to the arena shuts, and so does the one it leads to. Only the rare island wormhole on Pearl's island can stand there.",
+        options = {
+            { description = "Yes", data = true },
+            { description = "No", data = false },
+        },
+        default = true,
+    },
+    {
+        name = "spread_nests",
+        label = "Goose nests spread out",
+        hover = "Moose/Goose nests that crowd each other or a MacTusk camp move to parts of the mainland with no landmark, camp or nest, so every end of the map gets a reason to visit.",
+        options = {
+            { description = "Yes", data = true },
+            { description = "No", data = false },
+        },
+        default = true,
+    },
+    {
+        name = "swamp_zones",
+        label = "Swamp zones",
+        hover = "Rearrange the swamp's own things: marsh trees and spiky bushes along its edges, merm houses and spider dens in groups further in, tentacles and reeds in the middle. Nothing is added or removed, and set pieces stay as they are.",
+        options = {
+            { description = "Yes", data = true },
+            { description = "No", data = false },
+        },
+        default = true,
+    },
+    {
+        name = "tumbleweed_min",
+        label = "Tumbleweed spawners, at least",
+        hover = "The game scatters tumbleweed spawners over the Dragonfly's desert by chance, 2 to 16 a world, each keeping 4 to 7 tumbleweeds. A world with fewer than this gets more, in the same kinds of room. A world set to more, fewer or no tumbleweeds is left alone.",
+        options = {
+            { description = "The game's count", data = 0 },
+            { description = "4", data = 4 },
+            { description = "5", data = 5 },
+            { description = "6", data = 6 },
+            { description = "8", data = 8 },
+        },
+        default = 5,
+    },
+    {
+        name = "roads",
+        label = "Roads",
+        hover = "How the world's roads are drawn. Plants standing on a road are removed, and areas the game keeps roads out of, like the Oasis desert, stay without.",
+        options = {
+            { description = "One of three", data = "mix", hover = "Each world gets one kind, picked by its seed: joined roads in half of them, rings in 3 of 10, the game's own roads in 2 of 10." },
+            { description = "Joined", data = "joined", hover = "The game's loose roads joined up where the land allows, with a road to the spawn portal and towards each wormhole area. Small loops are cut." },
+            { description = "Rings", data = "rings", hover = "A few closed loops that join nothing, each along the edge of one whole biome." },
+            { description = "The game's own", data = false },
+        },
+        default = "mix",
+    },
+    {
+        name = "debug_map",
+        label = "Debug: tile map in the log",
+        hover = "Print the generated tile map, the tiles the island wormhole keeps off and the swamp's way through to the server log. For testing only.",
+        options = {
+            { description = "No", data = false },
+            { description = "Yes", data = true },
+        },
+        default = false,
     },
 }

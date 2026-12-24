@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """check.py <dir/> <tag>...: per generated world, count the ocean pieces in the save and measure how far
-Moon Quay, its docks, Pearl, Crab King and the Whirlpool sit from the land that existed before they were placed.
+Moon Quay, its docks, Pearl, Crab King and the Whirlpool sit from the land that existed before they were placed,
+and what water lies around the two islands.
 Needs debug_map = true (the "pre" and "post" tile maps come from the log)."""
 import re, sys
 from collections import deque
@@ -16,6 +17,7 @@ SLACK = 2              # free tiles around a planned square (SLACK)
 PEARL_MARGIN = 10      # HermitcrabIsland's water margin (piece_list)
 EXTRA_CLEAR = 18       # an extra's center: tiles from land and the border void (EXTRA_CLEAR)
 EXTRA_SPACING = 36     # an extra's center: no other extra center within this (EXTRA_SPACING)
+SHALLOW_RADIUS = 4     # map/ocean_gen_config.lua shallowRadius: the game's coastal fill around land
 # Great Tree Trunks per Waterlogged layout (piece_list / MINOR_POOL comments)
 TRUNKS = {"Waterlogged1": 3, "Waterlogged2": 3, "Waterlogged3": 2, "Waterlogged4": 2}
 # layout side in tiles (layout_side: rows of the BG_TILES layer in map/static_layouts/*.lua)
@@ -61,6 +63,18 @@ def land_dist(pre):
     return d
 
 
+def within(mask, r):
+    """tiles at most r (chessboard) from the mask"""
+    out = mask.copy()
+    for _ in range(r):
+        p = np.pad(out, 1)
+        out = np.zeros_like(mask)
+        for dy in (0, 1, 2):
+            for dx in (0, 1, 2):
+                out |= p[dy:dy + mask.shape[0], dx:dx + mask.shape[1]]
+    return out
+
+
 def mod_error(l):
     """a pcall'd Lua error the mod logged (a "placing failed (no position; ..." is a fallback, not an error)"""
     if "[WorldLayout]" not in l:
@@ -75,10 +89,10 @@ def check(tag):
     attempts = sum(1 for l in lines if "GWGT pre" in l)
     # errors in any attempt: a retry the mod caused is still a failure
     errors = [l for l in lines if mod_error(l) or "LUA ERROR" in l or ("PANIC" in l and OCEAN_PANIC.search(l))]
-    opts = {}
+    opts = {}  # from both lines of the attempt: the ocean pass logs one, the land pass another
     for l in last:
         if "options:" in l:
-            opts = dict(re.findall(r"(\w+)=(\S+)", l))
+            opts.update(re.findall(r"(\w+)=([^\s;]+)", l))
     pieces = opts.get("ocean_pieces") == "true"
     maps = render.load_maps(tag)
     pre, post = maps["pre"], maps.get("post")
@@ -167,6 +181,61 @@ def check(tag):
             n = int((pre[max(0, y0 - r):y0 + s + r, max(0, x0 - r):x0 + s + r] == "L").sum())
             if n:
                 fails.append(f"Pearl has {n} land tiles within {PEARL_MARGIN} tiles of its layout")
+    # island shallows: the water around the ground of Moon Quay and Pearl's island where the mod placed
+    # them (ground in "post" that wasn't in "pre"; docks are drawn "d"). Share of coastal water 1 to 5
+    # and 6 to 10 tiles out, and deep water within the game's coastal fill, which the option rules out.
+    shade = opts.get("island_shallows") == "true"
+    if post is not None:
+        res["island_water"] = {}
+        shaded = any("island shallows:" in l and "skipped" not in l for l in last)
+        for l in last:
+            m = re.search(r"\] (MonkeyIsland(?:Small)?|HermitcrabIsland) at (\d+),(\d+) \(", l)
+            if not m:
+                continue
+            name, cx, cy = m.group(1), int(m.group(2)), int(m.group(3))
+            ground = (post == "L") & (pre != "L")
+            box = np.zeros(ground.shape, bool)
+            box[max(0, cy - 22):cy + 23, max(0, cx - 22):cx + 23] = True
+            ground &= box
+            if not ground.any():
+                fails.append(f"{name}: no island ground at {cx},{cy}")
+                continue
+            water = np.isin(post, ["c", "s", "r", "h"])
+            r5, r10 = within(ground, 5), within(ground, 10)
+            a, b = water & r5, water & r10 & ~r5
+            deep = int((within(ground, SHALLOW_RADIUS) & np.isin(post, ["r", "h"])).sum())
+            res["island_water"][name] = {"coastal_1_5": round(float((post[a] == "c").mean()), 2),
+                                         "coastal_6_10": round(float((post[b] == "c").mean()), 2), "deep_within_4": deep}
+            if shade and deep:
+                fails.append(f"{name}: {deep} deep tiles within {SHALLOW_RADIUS} tiles of its ground")
+            if shade and not shaded:
+                fails.append(f"{name}: the island shallows did not run")
+    # Crab King's pool, where the mod placed him with the option on: the middle of it (3 tiles round
+    # his spawner) is still the swell his layout paints, and when swell or rough water lies 8 to 12
+    # tiles off, the water he stands in reaches some of it, unless the log says no way was open
+    if shade and post is not None and any(re.search(r"\] CrabKing at \d+,\d+ \(", l) for l in last):
+        for px, pz in e["crabking_spawner"]:
+            fx, fy = px / 4 + w / 2, pz / 4 + h / 2
+            dist = np.hypot(np.arange(w)[None, :] - fx, np.arange(h)[:, None] - fy)
+            n = int(((dist <= 3) & (post != "s")).sum())
+            if n:
+                fails.append(f"Crab King: {n} tiles within 3 tiles of him are not swell")
+            deepw = np.isin(post, ["s", "r"])
+            seen = np.zeros(post.shape, bool)
+            q = deque([(int(round(fy)), int(round(fx)))])
+            seen[q[0]] = True
+            while q:
+                y, x = q.popleft()
+                for dy in (-1, 0, 1):
+                    for dx in (-1, 0, 1):
+                        ny, nx = y + dy, x + dx
+                        if 0 <= ny < h and 0 <= nx < w and deepw[ny, nx] and not seen[ny, nx] and dist[ny, nx] <= 20:
+                            seen[ny, nx] = True; q.append((ny, nx))
+            band = deepw & (dist > 8) & (dist <= 12)
+            near, joined = bool(band.any()), bool((seen & band).any())
+            res["crabking_pool"] = {"deeper_water_near": near, "joined": joined}
+            if near and not joined and not any("no open way" in l for l in last):
+                fails.append("Crab King's pool is not joined to the deeper water near it")
     extras = [(m.group(1), int(m.group(2)), int(m.group(3))) for m in
               (re.search(r"\] (\w+) at (\d+),(\d+) \(open ocean", l) for l in last) if m]
     if post is not None:
