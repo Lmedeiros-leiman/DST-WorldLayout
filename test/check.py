@@ -211,9 +211,8 @@ def check(tag):
             if shade and not shaded:
                 fails.append(f"{name}: the island shallows did not run")
     # Crab King's pool, where the mod placed him with the option on: the middle of it (3 tiles round
-    # his spawner) is still the swell his layout paints, and when deeper water lies 8 to 12 tiles off
-    # the pool is joined to deeper water (its swell reaches past the 7 tiles the layout's patch can),
-    # unless the log says no way was open
+    # his spawner) is still the swell his layout paints, and when swell or rough water lies 8 to 12
+    # tiles off, the water he stands in reaches some of it, unless the log says no way was open
     if shade and post is not None and any(re.search(r"\] CrabKing at \d+,\d+ \(", l) for l in last):
         for px, pz in e["crabking_spawner"]:
             fx, fy = px / 4 + w / 2, pz / 4 + h / 2
@@ -221,7 +220,7 @@ def check(tag):
             n = int(((dist <= 3) & (post != "s")).sum())
             if n:
                 fails.append(f"Crab King: {n} tiles within 3 tiles of him are not swell")
-            deepw = np.isin(post, ["s", "r", "h"])
+            deepw = np.isin(post, ["s", "r"])
             seen = np.zeros(post.shape, bool)
             q = deque([(int(round(fy)), int(round(fx)))])
             seen[q[0]] = True
@@ -232,8 +231,8 @@ def check(tag):
                         ny, nx = y + dy, x + dx
                         if 0 <= ny < h and 0 <= nx < w and deepw[ny, nx] and not seen[ny, nx] and dist[ny, nx] <= 20:
                             seen[ny, nx] = True; q.append((ny, nx))
-            near = bool((deepw & (dist > 8) & (dist <= 12)).any())
-            joined = bool((seen & (dist > 7)).any())
+            band = deepw & (dist > 8) & (dist <= 12)
+            near, joined = bool(band.any()), bool((seen & band).any())
             res["crabking_pool"] = {"deeper_water_near": near, "joined": joined}
             if near and not joined and not any("no open way" in l for l in last):
                 fails.append("Crab King's pool is not joined to the deeper water near it")
