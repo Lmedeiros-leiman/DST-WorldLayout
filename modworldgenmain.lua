@@ -32,6 +32,7 @@ local GIANT_WATERLOG = GetModConfigData("giant_waterlogged")
 local OCEAN_EXTRAS = GetModConfigData("ocean_extras")
 local MINOR_WATERLOG = GetModConfigData("minor_waterlogged") or 0
 local WHIRLPOOL_LUNAR = GetModConfigData("whirlpool_lunar")
+local ISLAND_SHALLOWS = OCEAN_PIECES and GetModConfigData("island_shallows")
 local LUNAR_GAP = 8  -- tiles of water at most between the Giant Whirlpool's square and Lunar Island
 local DEBUG_MAP = GetModConfigData("debug_map")
 
@@ -43,7 +44,7 @@ local function recording_world(ws, inner)
     return G.setmetatable({}, { __index = function(_, k)
         if k == "ReserveTile" then
             return function(_, x, y)
-                if state then state.layout_tiles[y * 100000 + x] = true end
+                if state then state.layout_tiles[y * 100000 + x] = state.late or true end
                 return ws:ReserveTile(x, y)
             end
         end
@@ -547,7 +548,7 @@ local function square_world(ws, x0, y0, x1, y1, counter, as_tile)
             return function(_, x, y)
                 counter.n = counter.n + 1
                 counter.tiles[#counter.tiles + 1] = { x, y }
-                if state then state.layout_tiles[y * 100000 + x] = true end
+                if state then state.layout_tiles[y * 100000 + x] = state.late or true end
                 return ws:ReserveTile(x, y)
             end
         end
@@ -681,7 +682,8 @@ end
 
 local function new_state()
     -- layout_tiles: every tile a set piece reserved (vanilla's and this mod's), so the ocean
-    -- extras can tell them from random props' reservations
+    -- extras can tell them from random props' reservations. The value is 2 (state.late) for a
+    -- piece placed after the void became ocean, else true.
     return { counts = {}, used = {}, rooms = {}, placed = {}, turf = {}, forests = {}, layout_tiles = {} }
 end
 
@@ -858,6 +860,202 @@ local function place_room_piece(t, entitiesOut, width, height, min_dist, topolog
     -- vanilla's own placement, on ocean no room has populated yet
     place_recorded(nil, { [t.p.name] = { count = 1 } }, add_fn, obj_layout, t.tile, min_dist, topology, width, height)
     return false
+end
+
+---------------------------------------------------------------------------
+-- Shallows around Moon Quay and Pearl's island (option island_shallows)
+--
+-- The game shades the ocean in Ocean_ConvertImpassibleToWater: it writes coastal tiles around
+-- every land tile (do_squarefill up to shallowRadius, do_groundfill on a lattice further out),
+-- turns the rest of the void into swell or deep water by noise, blurs the whole map
+-- (GenerateBlendedMap) and cuts the blurred level in two places: coastal, swell, deep.
+-- The islands go in after that, so the water around them ignores them, and each brings only
+-- the water its layout draws (Moon Quay a coastal disc 27 tiles wide, in whatever was there).
+--
+-- This replays the blend with the islands in it. `pre` is the water around each island's
+-- square just before the game's blur (the noise and the mainland's fill), read when the
+-- conversion fetches data.ellevels for that blur; `post` is the water it ended with. Once the
+-- islands are placed: put `pre` back around them, write the coastal fill their land would have
+-- started, blur with the game's own function, put the tiles back, and cut the new level the
+-- way the game does. A tile only ever gets shallower than the conversion left it, and the
+-- water the islands' layouts drew is redone by the same rule. Set pieces placed after the
+-- conversion (Crab King, the Whirlpool) keep their water. It runs before the ocean rooms, so
+-- they populate the water as it ends up, and it draws no random numbers.
+---------------------------------------------------------------------------
+
+local ISLANDS = { moonquay = true, pearl = true }
+
+local function snapshot(wins, pad, into)
+    local ws = G.WorldSim
+    local w, h = ws:GetWorldSize()
+    for _, r in ipairs(wins) do
+        for y = math.max(0, r[2] - pad), math.min(h - 1, r[4] + pad) do
+            for x = math.max(0, r[1] - pad), math.min(w - 1, r[3] + pad) do
+                local i = y * w + x
+                if into[i] == nil then into[i] = ws:GetTile(x, y) end
+            end
+        end
+    end
+end
+
+-- Before the conversion: note the planned islands' squares and return a stand-in for the
+-- conversion's config that takes the `pre` snapshot. nil when there is nothing to shade.
+local function watch_blend(data)
+    if data.ellevels == nil or data.shallowRadius == nil then return nil end
+    local wins = {}
+    for key in pairs(ISLANDS) do
+        local p = state.rooms[key]
+        if p then wins[#wins + 1] = { free_square(p) } end
+    end
+    if #wins == 0 then return nil end
+    -- the conversion's numbers, with ocean_gen.lua's defaults
+    local offset, depth, kernel = data.fillOffset or 4, data.fillDepth or 5, data.kernelSize or 15
+    local d = {
+        data = data, wins = wins, pre = {}, post = {},
+        radius = data.shallowRadius, offset = offset, depth = depth,
+        kernel = kernel, sigma = data.sigma or 2.0,
+        shallow = data.final_level_shallow or 0.7, medium = data.final_level_medium or 0.004,
+    }
+    -- how far an island's land changes the water: its fill, then the blur. The tiles read and
+    -- put back reach one blur further, so every changed tile's blur sees the same water.
+    local blur = math.ceil(kernel / 2)
+    d.near = math.max(d.radius, 1 + offset * (depth - 1)) + blur
+    d.far = d.near + blur
+    state.depth = d
+    return G.setmetatable({}, { __index = function(_, k)
+        if k == "ellevels" and not d.read then
+            d.read = true
+            local ok, err = G.pcall(snapshot, wins, d.far, d.pre)
+            if not ok then log("error reading the water before the blend: %s", tostring(err)) end
+        end
+        return data[k]
+    end })
+end
+
+local function shade_islands(pieces)
+    local d = state.depth
+    state.depth = nil
+    if d == nil then return end
+    local ws, WT = G.WorldSim, G.WORLD_TILES
+    local w, h = ws:GetWorldSize()
+    local COASTAL, SWELL = WT.OCEAN_COASTAL, WT.OCEAN_SWELL
+    local pre, post = d.pre, d.post
+
+    -- the islands that went into their planned squares, and the tiles their layouts drew
+    -- (ReserveAndPlaceLayout writes one row and column past the square it reserves)
+    local wins, own = {}, {}
+    for _, p in ipairs(pieces) do
+        if ISLANDS[p.key] and p.footprint then
+            wins[#wins + 1] = { free_square(p) }
+            for _, t in ipairs(p.footprint) do
+                for dy = 0, 1 do
+                    for dx = 0, 1 do own[(t[2] + dy) * w + t[1] + dx] = true end
+                end
+            end
+        end
+    end
+    if #wins == 0 then return end
+
+    -- the tiles as they are now, around those islands
+    local cur, land, cells, sources = {}, {}, {}, {}
+    snapshot(wins, d.far, cur)
+    for i, t in pairs(cur) do
+        if pre[i] == nil or pre[i] == WT.IMPASSABLE or post[i] == nil then
+            -- the conversion no longer reads its config where this expects it to
+            log("island shallows: no water read before the game's blend, skipped")
+            return
+        end
+        cells[#cells + 1] = i
+        land[i] = G.IsLandTile(t)
+        if land[i] and not G.IsLandTile(pre[i]) then sources[#sources + 1] = i end
+    end
+
+    -- the coastal tiles the islands' land would have started (ocean_gen.lua: squareFill and
+    -- fillGroundType write on every tile that isn't land)
+    local fill = {}
+    local r, off = d.radius, d.offset
+    local function ground(x, y, depth)
+        if depth <= 0 or x < 0 or x >= w or y < 0 or y >= h then return end
+        local i = y * w + x
+        if land[i] or cur[i] == nil then return end
+        fill[i] = true
+        depth = depth - 1
+        ground(x + off, y, depth); ground(x - off, y, depth)
+        ground(x, y + off, depth); ground(x, y - off, depth)
+    end
+    for _, s in ipairs(sources) do
+        local x, y = s % w, math.floor(s / w)
+        -- do_squarefill: only from land with a tile that isn't land r tiles away
+        local open = false
+        for k = -r, r do
+            if not (land[(y + k) * w + x - r] and land[(y + k) * w + x + r]
+                and land[(y - r) * w + x + k] and land[(y + r) * w + x + k]) then
+                open = true
+                break
+            end
+        end
+        if open then
+            for yy = math.max(0, y - r), math.min(h - 1, y + r) do
+                for xx = math.max(0, x - r), math.min(w - 1, x + r) do
+                    local i = yy * w + xx
+                    if cur[i] ~= nil and not land[i] then fill[i] = true end
+                end
+            end
+        end
+        ground(x + 1, y, d.depth); ground(x - 1, y, d.depth)
+        ground(x, y + 1, d.depth); ground(x, y - 1, d.depth)
+    end
+
+    -- the water as it was before the game's blur, plus that fill; blur; put the tiles back
+    local wrote = {}
+    local ok, el = G.pcall(function()
+        for _, i in ipairs(cells) do
+            if not land[i] then
+                local t = fill[i] and COASTAL or pre[i]
+                if t ~= cur[i] then
+                    wrote[#wrote + 1] = i
+                    ws:SetTile(i % w, math.floor(i / w), t)
+                end
+            end
+        end
+        return (ws:GenerateBlendedMap(d.kernel, d.sigma, d.data.ellevels, 1.0))
+    end)
+    for _, i in ipairs(wrote) do ws:SetTile(i % w, math.floor(i / w), cur[i]) end
+    if not ok then G.error(el) end
+
+    -- cut the level as do_blend does. Outside the islands' own squares only where it comes
+    -- out shallower than the conversion left it.
+    local rank = { [WT.OCEAN_ROUGH] = 1, [WT.OCEAN_HAZARDOUS] = 1, [SWELL] = 2, [COASTAL] = 3 }
+    local lt = state.layout_tiles
+    local shallower, redrawn, seen = 0, 0, {}
+    -- not the EDGE tiles along the map's border: do_void_outline draws the void there after the
+    -- blend, with two tiles of rough water along it
+    for _, win in ipairs(wins) do
+        for y = math.max(EDGE + 1, win[2] - d.near), math.min(h - EDGE - 1, win[4] + d.near) do
+            for x = math.max(EDGE + 1, win[1] - d.near), math.min(w - EDGE - 1, win[3] + d.near) do
+                local i = y * w + x
+                local c, base = cur[i], post[i]
+                if not seen[i] and rank[c] and rank[base] and (c == base or own[i]) then
+                    seen[i] = true
+                    local k = y * 100000 + x
+                    -- another piece placed after the conversion: its drawn water stays
+                    local other = not own[i] and (lt[k] == 2 or lt[k - 1] == 2 or lt[k - 100000] == 2
+                        or lt[k - 100001] == 2)
+                    if not other then
+                        local lvl = el[i]
+                        local want = (lvl > d.shallow and COASTAL) or (lvl > d.medium and SWELL) or base
+                        if rank[want] < rank[base] then want = base end
+                        if want ~= c then
+                            ws:SetTile(x, y, want)
+                            if c == base then shallower = shallower + 1 else redrawn = redrawn + 1 end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    log("island shallows: %d tiles made shallower around %d islands, %d tiles of their own water redrawn",
+        shallower, #wins, redrawn)
 end
 
 ---------------------------------------------------------------------------
@@ -1215,9 +1413,9 @@ G.Ocean_PlaceSetPieces = function(set_pieces, add_fn, obj_layout, populating_til
     else
         state = new_state()
         if DEBUG_MAP then print("GWGT pre"); dump_map("pre") end
-        log("options: ocean_pieces=%s giant_waterlogged=%s ocean_extras=%s whirlpool_lunar=%s minor_waterlogged=%d",
+        log("options: ocean_pieces=%s giant_waterlogged=%s ocean_extras=%s whirlpool_lunar=%s minor_waterlogged=%d island_shallows=%s",
             tostring(OCEAN_PIECES), tostring(GIANT_WATERLOG), tostring(OCEAN_EXTRAS), tostring(WHIRLPOOL_LUNAR),
-            MINOR_WATERLOG)
+            MINOR_WATERLOG, tostring(ISLAND_SHALLOWS))
         if not OCEAN_PIECES then
             -- extras only: vanilla places every piece, recorded so the extras keep off them
             return place_recorded(nil, set_pieces, add_fn, obj_layout, populating_tile, min_dist, topology, mw, mh, ...)
@@ -1235,7 +1433,18 @@ end
 
 local vanilla_convert = G.Ocean_ConvertImpassibleToWater
 G.Ocean_ConvertImpassibleToWater = function(width, height, data, ...)
-    local r = vanilla_convert(width, height, data, ...)
+    local config = data
+    if ISLAND_SHALLOWS and state and data ~= nil then
+        local ok, stand_in = G.pcall(watch_blend, data)
+        if not ok then
+            log("error before the ocean fill: %s", tostring(stand_in))
+            state.depth = nil
+        elseif stand_in then
+            config = stand_in
+        end
+    end
+    local r = vanilla_convert(width, height, config, ...)
+    if state then state.late = 2 end
     if state and #state.turf > 0 then
         local ok, err = G.pcall(function()
             local ws = G.WorldSim
@@ -1250,6 +1459,14 @@ G.Ocean_ConvertImpassibleToWater = function(width, height, data, ...)
             if restored > 0 then log("restored %d waterlog and brine tiles after the ocean fill", restored) end
         end)
         if not ok then log("error restoring turf: %s", tostring(err)) end
+    end
+    if state and state.depth then
+        local d = state.depth
+        local ok, err = G.pcall(snapshot, d.wins, d.far, d.post)
+        if not ok then
+            log("error reading the water after the ocean fill: %s", tostring(err))
+            state.depth = nil
+        end
     end
     return r
 end
@@ -1352,6 +1569,11 @@ G.PopulateOcean = function(spawnFn, entitiesOut, width, height, ocean_contents, 
     local mine = {}
     for _, t in ipairs(take) do
         if place_room_piece(t, entitiesOut, width, height, min_dist, topology) then mine[#mine + 1] = t.p end
+    end
+    if ISLAND_SHALLOWS then
+        -- before the rooms run, so what they spawn matches the water it stands in
+        local oks, errs = G.pcall(shade_islands, mine)
+        if not oks then log("error shading the islands' water: %s", tostring(errs)) end
     end
     local marks = entity_marks(entitiesOut)
     vanilla_populate(spawnFn, entitiesOut, width, height, copy, choices, min_dist, topology, ...)
