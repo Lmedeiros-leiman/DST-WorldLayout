@@ -189,6 +189,14 @@ local LANDMARKS = { { "pigking" }, { "oasislake" }, { "antlion_spawner" }, { "mo
     -- Uncompromising Mode
     { "widowwebspawner" }, { "veteranshrine" }, { "wixie_clock", "wixie_piano", "wixie_wardrobe" } }
 
+-- where a road's loose end may lead: the landmarks, and these
+local PLACES = { "cave_entrance", "pighouse", "walrus_camp", "gravestone" }
+-- what a loop of the rings bends in to, the first of these that stands in its biome
+local BENDS = { { "pigking" }, { "beequeenhive" }, { "statueglommer" }, { "dragonfly_spawner" }, { "critterlab" }, { "moonbase" },
+    { "junk_pile_big" }, { "charlie_stage_post" }, { "statueharp_hedgespawner" }, { "resurrectionstone" } }
+
+local LOOP_NEAR = 7        -- tiles: a loop of the rings with a wormhole this near has one beside it
+
 local LINKS = { { 1, 2 }, { 1, 3 }, { 1, 4 }, { 2, 3 }, { 2, 4 }, { 3, 4 } }
 
 local function log(...)
@@ -1264,6 +1272,25 @@ local function choose_centres(m, apart)
     return centres, away
 end
 
+-- The rings: of the spots a rule leaves, those beside a loop that has no wormhole yet, when there are any.
+-- Nothing in the other road styles.
+local function by_loop(m, spots, of)
+    if m.loops == nil then return spots end
+    local sub = {}
+    for _, s in ipairs(spots) do
+        for k, near in ipairs(m.loops) do
+            if near[of and s[of] or s] and not m.looped[k] then sub[#sub + 1] = s; break end
+        end
+    end
+    return #sub > 0 and sub or spots
+end
+local function has_loop(m)   -- after an end was picked or moved: the loops that have one
+    m.looped = {}
+    for k, near in ipairs(m.loops or {}) do
+        for _, i in ipairs(m.cleared) do m.looped[k] = m.looped[k] or near[i] end
+    end
+end
+
 -- The three ends of one area. from: walk map from its centre. ends_all: every end chosen so far.
 local function choose_ends(m, rng, centre, from, ends_all)
     local function free(i)
@@ -1333,7 +1360,10 @@ local function choose_ends(m, rng, centre, from, ends_all)
                         sub[#sub + 1] = i
                     end
                 end
-                if #sub > 0 then return sub[rng(#sub)] end
+                if #sub > 0 then
+                    sub = by_loop(m, sub)
+                    return sub[rng(#sub)]
+                end
             end
         end
         local gaps = (#others > 0) and #AREA_GAP or 0
@@ -1351,6 +1381,7 @@ local function choose_ends(m, rng, centre, from, ends_all)
         mine[k] = pick
         ends_all[#ends_all + 1] = pick
         take(m, pick)
+        has_loop(m)
     end
 
     -- all three in one biome all the same: the outermost goes to the nearest other biome
@@ -1390,7 +1421,10 @@ local function choose_ends(m, rng, centre, from, ends_all)
                 if a[2] ~= b[2] then return a[2] < b[2] end
                 return a[1] < b[1]
             end)
-            local new = pool[rng(math.min(#pool, OTHER_POOL))][1]
+            local close = {}
+            for k = 1, math.min(#pool, OTHER_POOL) do close[k] = pool[k] end
+            close = by_loop(m, close, 1)
+            local new = close[rng(#close)][1]
             mine[far] = new
             for k, e in ipairs(ends_all) do
                 if e == old then ends_all[k] = new end
@@ -1399,11 +1433,70 @@ local function choose_ends(m, rng, centre, from, ends_all)
                 if e == old then table.remove(m.cleared, k); break end
             end
             take(m, new)
+            has_loop(m)
         else
             m.notes[#m.notes + 1] = string.format("wormhole areas: the area around %s keeps its three wormholes in one biome (no other within reach)", where(m, centre))
         end
     end
     return mine
+end
+
+-- The rings: a loop of road still without a wormhole gets one from an area near it: an end that stands by no
+-- loop, or by one that has another, moves beside it. Never the area's nearest end, and the new spot keeps the rules
+-- of the others: safe ground 3 tiles inland, away from every other end, and not all three ends in one biome.
+local function visit_loops(m, rng, away, ends, ends_all)
+    for k, near in ipairs(m.loops or {}) do
+        if not m.looped[k] then
+            local list = {}
+            for a = 1, AREAS do
+                for j = 2, 3 do
+                    local old = ends[a][j]
+                    local alone = {}   -- the loops that have no other: the new spot must be beside them too
+                    for _, other in ipairs(m.loops) do
+                        local held = 0
+                        for _, e in ipairs(ends_all) do held = held + (other[e] and 1 or 0) end
+                        if other[old] and held < 2 then alone[#alone + 1] = other end
+                    end
+                    local one = m.biome[ends[a][1]] == m.biome[ends[a][5 - j]] and m.biome[ends[a][1]] or nil   -- the biome of both others
+                    for i in pairs(near) do
+                        local d = away[a][i]
+                        local clear = d ~= nil and d <= OTHER_REACH * 2 and m.coast[i] >= 3 and not m.near15[i] and not m.meteor[i]
+                            and not m.tusk[i] and (one == nil or m.biome[i] ~= one)
+                        for _, other in ipairs(alone) do clear = clear and other[i] end
+                        if clear and spot_ok(m, i) then
+                            for b = 1, AREAS do
+                                local gap = b == a and END_GAP or AREA_GAP[#AREA_GAP]
+                                for _, e in ipairs(ends[b]) do
+                                    if e ~= old and dist2(m, i, e) < gap * gap then clear = false end
+                                end
+                            end
+                            if clear then list[#list + 1] = { i, d, a, j } end
+                        end
+                    end
+                end
+            end
+            if #list > 0 then
+                -- one of those the shortest walk from their area's centre
+                table.sort(list, function(a, b)
+                    if a[2] ~= b[2] then return a[2] < b[2] end
+                    if a[1] ~= b[1] then return a[1] < b[1] end
+                    if a[3] ~= b[3] then return a[3] < b[3] end
+                    return a[4] < b[4]
+                end)
+                local new = list[rng(math.min(#list, OTHER_POOL))]
+                local old = ends[new[3]][new[4]]
+                ends[new[3]][new[4]] = new[1]
+                for n, e in ipairs(ends_all) do
+                    if e == old then ends_all[n] = new[1] end
+                end
+                for n, e in ipairs(m.cleared) do
+                    if e == old then table.remove(m.cleared, n); break end
+                end
+                take(m, new[1])
+                has_loop(m)
+            end
+        end
+    end
 end
 
 ---------------------------------------------------------------------------
@@ -1525,7 +1618,7 @@ end
 
 -- Plans the wormholes. Returns the new marker list and the tiles to clear, or nil and why not.
 local function plan_wormholes(m, rng)
-    local centres, away, ends, why
+    local centres, away, ends, why, ends_all
     for try = 0, RETRIES do
         centres = nil
         for _, apart in ipairs(APART) do
@@ -1539,8 +1632,10 @@ local function plan_wormholes(m, rng)
         if centres == nil then return nil, why end
 
         ends = {}
-        local ends_all, failed = {}, nil
+        local failed
+        ends_all = {}
         m.taken, m.cleared, m.notes = {}, {}, {}
+        has_loop(m)
         for a = 1, AREAS do
             ends[a] = choose_ends(m, rng, centres[a], away[a], ends_all)
             if ends[a] == nil then failed = centres[a]; break end
@@ -1559,6 +1654,7 @@ local function plan_wormholes(m, rng)
         if try < RETRIES then log("wormhole areas: %s, choosing again", why) end
     end
     if ends == nil then return nil, why end
+    visit_loops(m, rng, away, ends, ends_all)
     for _, note in ipairs(m.notes) do log("%s", note) end
     m.areas = ends
     local area_of = {}
@@ -1611,6 +1707,12 @@ local function plan_wormholes(m, rng)
         log("island wormhole: pair %s now leads to %s at %s", string.char(64 + pair), name, where(m, spot))
     end
 
+    if m.loops ~= nil then
+        has_loop(m)
+        local n = 0
+        for k = 1, #m.loops do n = n + (m.looped[k] and 1 or 0) end
+        log("wormhole areas: %d of the %d loops of road have a wormhole beside them", n, #m.loops)
+    end
     for k, p in ipairs(pairs_) do
         log("wormhole pair %s, areas %d and %d: %s <-> %s", string.char(64 + k), area_of[p[1]], area_of[p[2]], where(m, p[1]), where(m, p[2]))
     end
@@ -1871,6 +1973,10 @@ local function join_roads(m, root, entities, lines, rng)
                 and string.format("lies between %d sides of the land: the roads take it as any ground", sides)
                 or "is an edge of the land: it stays road-free")
         end
+        m.places, m.bends = tiles_of(m, PLACES), BENDS
+        for _, group in ipairs(LANDMARKS) do
+            for _, i in ipairs(tiles_of(m, group)) do m.places[#m.places + 1] = i end
+        end
         local g, s = ROADS.plan(m, entities, root, lines, CLUTTER, rng)
         if g == nil then return nil, s end
         local new, main = lines_of(m, g)
@@ -1887,6 +1993,18 @@ local function join_roads(m, root, entities, lines, rng)
         log("roads: style %s: %s; %d pieces, %d tiles of road before, %d now", STYLE, s.shape, s.after, s.length_before, s.length)
         mark_roads(m, new)
         new_roads, new_saved = new, saved
+        m.loops = {}
+        for k, l in ipairs(new) do
+            local near = {}
+            for i in pairs(ROADS.tiles(m, { l }, 0)) do
+                for dy = -LOOP_NEAR, LOOP_NEAR do
+                    for dx = -LOOP_NEAR, LOOP_NEAR do
+                        if dx * dx + dy * dy <= LOOP_NEAR * LOOP_NEAR then near[i + dy * m.w + dx] = true end
+                    end
+                end
+            end
+            m.loops[k] = near
+        end
         return g
     end
     log("roads: %d pieces joined into %d with %d new stretches (%d tiles of new road); %d small loops cut, %d zigzags straightened, %d stubs dropped, %d loose ends joined",
@@ -1895,6 +2013,7 @@ local function join_roads(m, root, entities, lines, rng)
     log("roads: led around %d things that stay, %d stretches left over them; spawn portal: %s; %s%d tiles of road before, %d after",
         s.mended, s.left, s.portal or "-", s.stone and "Moon Stone: " .. s.stone .. "; " or "", s.length_before, s.length)
     if (s.crossings or 0) > 0 then log("roads: %d of the new stretches cross ground the game keeps roads out of, to join pieces nothing else could", s.crossings) end
+    if s.led then log("roads: %d loose ends that led nowhere go on to a place, %d short ones taken out", s.led, s.gone) end
     if main then log("%s", main) end
     mark_roads(m, new)
     new_roads, new_saved = new, saved

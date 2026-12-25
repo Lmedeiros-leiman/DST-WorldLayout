@@ -1449,6 +1449,50 @@ do
         local n_on, n_was = 0, 0
         for _ in pairs(on) do n_on = n_on + 1 end
         for _ in pairs(was) do n_was = n_was + 1 end
+        -- Loose ends of roads that lead nowhere: no landmark, sinkhole, pig house, MacTusk camp, grave or wormhole
+        -- within 10 tiles. Loops with a wormhole within 8 tiles, and with a landmark within 6.
+        do
+            local PLACES = { "pigking", "oasislake", "antlion_spawner", "moonbase", "critterlab", "statueglommer", "resurrectionstone",
+                "mandrake_planted", "sculpture_rook", "sculpture_knight", "sculpture_bishop", "terrariumchest", "charlie_stage_post",
+                "junk_pile_big", "statueharp_hedgespawner", "beequeenhive", "dragonfly_spawner", "storage_robot", "balatro_machine",
+                "multiplayer_portal", "widowwebspawner", "veteranshrine", "wixie_clock", "wixie_piano", "wixie_wardrobe",
+                "cave_entrance", "pighouse", "walrus_camp", "gravestone" }
+            local places, worms = {}, {}
+            for _, name in ipairs(PLACES) do
+                for _, e in ipairs(ents[name] or {}) do places[#places + 1] = { e.x / 4 + w / 2, e.z / 4 + h / 2, name } end
+            end
+            for _, pr in ipairs(root.pairs or {}) do
+                for k = 1, 2 do local x, y = tile_of(pr[k]); worms[#worms + 1] = { x, y } end
+            end
+            local function near(list, x, y, r)
+                for _, q in ipairs(list) do if (q[1] - x) ^ 2 + (q[2] - y) ^ 2 <= r * r then return true end end
+                return false
+            end
+            if joined then
+                local ends, nowhere = 0, 0
+                for _, r in ipairs(roads) do
+                    for _, j in ipairs({ 1, #r[2] }) do
+                        if meet[string.format("%.2f,%.2f", r[2][j], r[3][j])] == 1 then
+                            ends = ends + 1
+                            if not near(places, r[2][j], r[3][j], 10) and not near(worms, r[2][j], r[3][j], 10) then nowhere = nowhere + 1 end
+                        end
+                    end
+                end
+                print(string.format("ENDS %d, that lead nowhere %d", ends, nowhere))
+            elseif style == "rings" then
+                local with, mark = 0, 0
+                for _, r in ipairs(roads) do
+                    local a, b = false, false
+                    samples(r, function(x, y) a = a or near(worms, x, y, 8); b = b or near(places, x, y, 6) end)
+                    with, mark = with + (a and 1 or 0), mark + (b and 1 or 0)
+                end
+                print(string.format("LOOPS %d, with a wormhole %d, with a place %d", #roads, with, mark))
+                for _, l in ipairs(lines) do   -- (the pass counts within 7 tiles; an end by two loops can have gone to an island since)
+                    local n = tonumber(l:match("(%d+) of the %d+ loops of road have a wormhole beside them"))
+                    check(n == nil or with >= n, "the pass said %s loops have a wormhole beside them, %d have", tostring(n), with)
+                end
+            end
+        end
         -- killer bee hives a road wakes (2.5 tiles), and how many of them the game's own roads woke already
         local function wakes(list)
             local by = {}
