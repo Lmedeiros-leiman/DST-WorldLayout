@@ -4,7 +4,7 @@
 -- pass runs, and the result is checked and printed: one "PAIR" line per wormhole pair and one
 -- "NEST" line per goose nest, in tile coordinates. Exits nonzero when a check fails.
 -- Options: wormhole_areas, island_wormhole, spread_nests, swamp_zones, tusk_overpopulation, tumbleweed_min, roads (as in modinfo.lua), seed,
--- style=vanilla|joined|rings|spine|ring|sparse (the road style a theme file would set).
+-- style=vanilla|joined|rings (one road style for the run, whatever the option says).
 -- tumbleweed_setting=rare|often|... is the world's own tumbleweed setting, handed to the wrapped Generate in its level.
 -- roads=mix|joined|rings|false as the option has it (mix: joined, rings or the game's own, by the seed); true stands for joined.
 -- plant=1 makes a 6x6 square of the swamp a set piece's ground (off the rooms' lists), to check
@@ -1066,7 +1066,8 @@ do
         end
         local shut = {}   -- ground of the rooms the game keeps roads out of
         for i, id in pairs(room_of) do if no_roads[id] then shut[i] = true end end
-        -- a joined road may cross such a room to join two pieces, when the pass says it did; never the Oasis desert
+        -- a joined road may cross such a room to join two pieces, when the pass says it did; never the Oasis desert,
+        -- nor a Hooded Forest at the edge of the land
         local crossings = 0
         for _, l in ipairs(lines) do crossings = tonumber(l:match("roads: (%d+) of the new stretches cross ground")) or crossings end
         local off, inside, crossed = 0, 0, 0
@@ -1080,7 +1081,7 @@ do
                     on[i] = true
                     if not main[i] then off = off + 1; check(off > 3, "road %d is off the mainland at %d,%d", k, i % w, math.floor(i / w)) end
                     if shut[i] and not was[i] then
-                        if crossings > 0 and tostring(room_of[i]):match("^([^:]*)") ~= "Lightning Bluff" then crossed = crossed + 1
+                        if crossings > 0 and tostring(room_of[i]):match("^([^:]*)") ~= "Lightning Bluff" and not hooded[room_of[i]] then crossed = crossed + 1
                         else
                             inside = inside + 1
                             check(inside > 3, "road %d goes into %s at %d,%d, where the game puts none", k, room_of[i], i % w, math.floor(i / w))
@@ -1121,6 +1122,24 @@ do
 
         -- Open ground: 3 tiles wide, on the mainland, off the rooms without roads, nothing that stays on
         -- it. No two pieces of road may have it between them, nor the portal or a wormhole area and a road.
+        local cobbled, cobbled_len = {}, 0   -- the stretches saved as road, not trail
+        for _, r in ipairs(roads) do
+            for k = 1, r[1] == 3 and #r[2] - 1 or 0 do
+                local s = { r[2][k], r[3][k], r[2][k + 1], r[3][k + 1] }
+                cobbled[#cobbled + 1] = s
+                cobbled_len = cobbled_len + math.sqrt((s[3] - s[1]) ^ 2 + (s[4] - s[2]) ^ 2)
+            end
+        end
+        local function to_cobbles(x, y)
+            local best = math.huge
+            for _, s in ipairs(cobbled) do
+                local vx, vy = s[3] - s[1], s[4] - s[2]
+                local l2 = vx * vx + vy * vy
+                local t = l2 > 0 and math.max(0, math.min(1, ((x - s[1]) * vx + (y - s[2]) * vy) / l2)) or 0
+                best = math.min(best, (s[1] + vx * t - x) ^ 2 + (s[2] + vy * t - y) ^ 2)
+            end
+            return math.sqrt(best)
+        end
         local taken = {}
         for prefab, list in pairs(ents) do
             if not OPEN[prefab] then
@@ -1131,7 +1150,10 @@ do
                         local dx, dy = math.abs(x - i % w) * 4, math.abs(y - math.floor(i / w)) * 4
                         -- a set piece's plant stands off its tile's centre and stays
                         if not PLANT[prefab] or dx > 1.011 or dy > 1.011 or e.id or e.scenario then taken[i] = prefab
-                        else check(not on[i], "%s left standing on a road at %d,%d", prefab, i % w, math.floor(i / w)) end
+                        else
+                            check(not on[i], "%s left standing on a road at %d,%d", prefab, i % w, math.floor(i / w))
+                            check(to_cobbles(x, y) > 0.6, "%s left standing on a cobbled road's edge at %d,%d", prefab, i % w, math.floor(i / w))
+                        end
                     end
                 end
             end
@@ -1234,6 +1256,22 @@ do
         for _, l in ipairs(lines) do no_portal_ring = no_portal_ring or (l:find("rings, .- none by the spawn portal") ~= nil) end
         local portal_at = p and served("the spawn portal", { p }, PORTAL_NEAR, no_portal_ring) or -1
         if portal == "led there" or portal == "had one" then check(portal_at <= PORTAL_NEAR + 0.75, "the pass says the portal has a road, it is %.1f tiles away", portal_at) end
+        -- The joined roads' main road: cobbled, as long as the pass said, by the portal and, when it said so, by the Pig King.
+        if joined then
+            local long, king
+            for _, l in ipairs(lines) do
+                local n = l:match("a main road of (%d+) tiles, cobbled")
+                if n then long, king = tonumber(n), l:find("to the Pig King", 1, true) ~= nil end
+            end
+            check((long ~= nil) == (#cobbled > 0) and math.abs((long or 0) - cobbled_len) <= 1.5, "the pass said a main road of %s tiles, %.0f are cobbled", tostring(long), cobbled_len)
+            check(long ~= nil or portal_at > PORTAL_NEAR + 0.75, "the portal has a road, but there is no main road")
+            for _, e in ipairs({ long and p or false, king and (ents.pigking or {})[1] or false }) do
+                if e then
+                    local x, y = tile_of(e)
+                    check(to_cobbles(x, y) <= 13, "the main road passes %.1f tiles from %s", to_cobbles(x, y), e == p and "the portal" or "the Pig King")
+                end
+            end
+        end
         -- The Moon Stone gets a road where its ground takes one: Uncompromising Mode's Hooded Forest. Its room in
         -- the game is road-free, and there the pass leads none to it.
         local stone, stone_said = (ents.moonbase or {})[1], nil
@@ -1403,11 +1441,7 @@ do
             -- (the pass measures from tile to tile, this from the portal itself: a tile's difference is none)
             check(not (no_portal_ring and portal_at < PORTAL_NEAR - 1) and not (not no_portal_ring and portal_at > PORTAL_NEAR + 0.75),
                 "style rings: the portal is %.1f tiles from a road, the pass said %s", portal_at, no_portal_ring and "none there" or "nothing")
-        elseif not joined then
-            check(n_pieces == 1, "style %s in %d pieces", style, n_pieces)
-            check(portal_at >= 0 and portal_at <= PORTAL_NEAR + 0.75, "style %s: the portal is %.1f tiles from a road", style, portal_at)
         end
-        check(style ~= "ring" or big > 0, "style ring without a loop round %d tiles or more", LOOP_AREA)
         check(small == 0, "%d loops of road round 15 to %d tiles of land", small, LOOP_AREA * 0.8)
         local len, len0 = len_new, len_game
         local stay = 0
@@ -1415,6 +1449,23 @@ do
         local n_on, n_was = 0, 0
         for _ in pairs(on) do n_on = n_on + 1 end
         for _ in pairs(was) do n_was = n_was + 1 end
+        -- killer bee hives a road wakes (2.5 tiles), and how many of them the game's own roads woke already
+        local function wakes(list)
+            local by = {}
+            for _, r in ipairs(list) do
+                samples(r, function(x, y)
+                    for n, e in ipairs(ents.wasphive or {}) do
+                        by[n] = by[n] or (x - e.x / 4 - w / 2) ^ 2 + (y - e.z / 4 - h / 2) ^ 2 <= 2.5 ^ 2 or nil
+                    end
+                end)
+            end
+            return by
+        end
+        local by_new, by_game, woken = 0, 0, wakes(game_roads)
+        for n in pairs(wakes(roads)) do
+            if woken[n] then by_game = by_game + 1 else by_new = by_new + 1 end
+        end
+        print(string.format("HIVES by a road %d, by the game's roads too %d", by_new + by_game, by_game))
         print(string.format("ROADS %d (the game: %d), pieces %d (%s), length %.0f (%.0f), %d%% of the game's road tiles kept, portal %.1f, areas %s, over things that stay %d, small loops %d, in rooms without roads %d",
             #roads, #game_roads, n_pieces, tostring(before), len, len0, 100 * stay / math.max(1, n_was), portal_at, table.concat(area_at, " "), left, small, crossed))
     end

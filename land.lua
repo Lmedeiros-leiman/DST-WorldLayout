@@ -1846,6 +1846,14 @@ local function forest_sides(m, root)
     return #wide, #tiles
 end
 
+-- The network as lines, with the joined roads' main road among them; and a line for the log about that road.
+local function lines_of(m, g)
+    if not m.style.main then return ROADS.lines(g) end
+    local wide, len, king, arms = ROADS.main_road(m, g)
+    return ROADS.lines(g, wide), wide and string.format("roads: a main road of %d tiles, cobbled: from the spawn portal%s, %d arms on to the far ends of the roads",
+        len, king and " to the Pig King" or "", arms) or "roads: no main road: no road comes near the spawn portal"
+end
+
 -- The first road plan. Returns the network, or nil when the game's roads stay.
 local function join_roads(m, root, entities, lines, rng)
     if lines == nil then return nil end
@@ -1853,7 +1861,7 @@ local function join_roads(m, root, entities, lines, rng)
         log("roads: the game made none in this world, none are added")
         return nil
     end
-    local ok, g, s, new, saved = G.pcall(function()
+    local ok, g, s, new, saved, main = G.pcall(function()
         m.style = ROADS.STYLES[STYLE]
         if m.style == nil then return nil, "no road style " .. tostring(STYLE) end
         local sides, tiles = forest_sides(m, root)
@@ -1863,9 +1871,10 @@ local function join_roads(m, root, entities, lines, rng)
                 and string.format("lies between %d sides of the land: the roads take it as any ground", sides)
                 or "is an edge of the land: it stays road-free")
         end
-        local g, s = ROADS.plan(m, entities, root, lines, CLUTTER, rng, LANDMARKS)
-        local new = g and ROADS.lines(g)
-        return g, s, new, new and for_save(m, new)
+        local g, s = ROADS.plan(m, entities, root, lines, CLUTTER, rng)
+        if g == nil then return nil, s end
+        local new, main = lines_of(m, g)
+        return g, s, new, for_save(m, new), main
     end)
     if not ok then
         log("error in the road plan, the game's roads kept: %s", tostring(g))
@@ -1886,6 +1895,7 @@ local function join_roads(m, root, entities, lines, rng)
     log("roads: led around %d things that stay, %d stretches left over them; spawn portal: %s; %s%d tiles of road before, %d after",
         s.mended, s.left, s.portal or "-", s.stone and "Moon Stone: " .. s.stone .. "; " or "", s.length_before, s.length)
     if (s.crossings or 0) > 0 then log("roads: %d of the new stretches cross ground the game keeps roads out of, to join pieces nothing else could", s.crossings) end
+    if main then log("%s", main) end
     mark_roads(m, new)
     new_roads, new_saved = new, saved
     return g
@@ -1893,15 +1903,15 @@ end
 
 -- The second: a road to each wormhole area.
 local function lead_roads(m, g, ends)
-    local ok, s, new, saved = G.pcall(function()
+    local ok, s, new, saved, main = G.pcall(function()
         -- no lead through the rearranged swamp, nor over a camp the MacTusk meme added after the first road plan
         local closed = {}
         for i in pairs(m.swamp_ground or {}) do closed[i] = true end
         for _, i in ipairs(m.new_camps or {}) do closed[i] = true end
         local s, why = ROADS.plan_leads(m, g, m.areas, ends, closed)
         if s == nil then return nil, why end
-        local new = ROADS.lines(g)
-        return s, new, for_save(m, new)
+        local new, main = lines_of(m, g)
+        return s, new, for_save(m, new), main
     end)
     if not ok then
         log("error in the plan of the roads to the wormhole areas, none are added: %s", tostring(s))
@@ -1909,16 +1919,33 @@ local function lead_roads(m, g, ends)
         log("roads: none added to the wormhole areas (%s)", tostring(new))
     else
         log("roads: %d wormhole areas had a road near, a road led to %d more (%d tiles)%s; %d pieces, %d tiles in the end", s.had, s.led, s.new,
-            #s.missed > 0 and string.format(", none to area %s: no open ground to it%s", table.concat(s.missed, " and "), m.style.lead ~= true and " or too far" or "") or "", s.after, s.length)
+            #s.missed > 0 and string.format(", none to area %s: no open ground to it", table.concat(s.missed, " and ")) or "", s.after, s.length)
+        if main then log("%s (with the roads to the wormhole areas)", main) end
         mark_roads(m, new)
         new_roads, new_saved = new, saved
     end
 end
 
--- Takes the plants and loose things off the roads' lines.
+-- Takes the plants and loose things off the roads: those on a tile a road's line runs over, and those within
+-- reach of the drawn road in the tiles beside it. A cobbled road is drawn 3 units wide with an edge of 1 on each
+-- side (ROAD_PARAMETERS in constants.lua) and curves a little between its points; a trail is its edges alone,
+-- 2 to 4 units wide (gamelogic.lua).
+local ROAD_REACH = { [3] = 2.8 / 4 }   -- tiles from the line, by the road's weight
+local TRAIL_REACH = 2 / 4
 local function clear_roads(m, entities)
     local on = ROADS.tiles(m, new_roads, 0)
+    local beside = ROADS.stretches(m, new_roads)
     local w, h = m.w, m.h
+    local function reached(x, y, list)
+        for _, s in ipairs(list or {}) do
+            local vx, vy = s[3] - s[1], s[4] - s[2]
+            local len2 = vx * vx + vy * vy
+            local t = len2 > 0 and math.max(0, math.min(1, ((x - s[1]) * vx + (y - s[2]) * vy) / len2)) or 0
+            local reach = ROAD_REACH[s[5]] or TRAIL_REACH
+            if (s[1] + vx * t - x) ^ 2 + (s[2] + vy * t - y) ^ 2 <= reach * reach then return true end
+        end
+        return false
+    end
     local gone = {}
     for prefab, list in pairs(entities) do
         if CLUTTER[prefab] and type(list) == "table" then
@@ -1926,7 +1953,7 @@ local function clear_roads(m, entities)
                 if type(e) == "table" and e.x and e.z then
                     local x, y = e.x / 4 + w / 2, e.z / 4 + h / 2
                     local tx, ty = math.floor(x + 0.5), math.floor(y + 0.5)
-                    if on[ty * w + tx] and ROADS.removable(CLUTTER, prefab, e, x - tx, y - ty) then gone[#gone + 1] = { list, k } end
+                    if (on[ty * w + tx] or reached(x, y, beside[ty * w + tx])) and ROADS.removable(CLUTTER, prefab, e, x - tx, y - ty) then gone[#gone + 1] = { list, k } end
                 end
             end
         end
