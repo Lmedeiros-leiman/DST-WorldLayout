@@ -157,7 +157,7 @@ configuration_options = {
         hover = "How the world's roads are drawn. Plants standing on a road are removed, and areas the game keeps roads out of, like the Oasis desert, stay without.",
         options = {
             { description = "One of three", data = "mix", hover = "Each world gets one kind, picked by its seed: joined roads in half of them, rings in 3 of 10, the game's own roads in 2 of 10." },
-            { description = "Joined", data = "joined", hover = "The game's loose roads joined up where the land allows, with a road to the spawn portal and towards each wormhole area. Small loops are cut." },
+            { description = "Joined", data = "joined", hover = "The game's loose roads joined up where the land allows, with a road to the spawn portal and towards each wormhole area. The main one, from the portal to the Pig King and on, is cobbled. Small loops are cut." },
             { description = "Rings", data = "rings", hover = "A few closed loops that join nothing, each along the edge of one whole biome." },
             { description = "The game's own", data = false },
         },

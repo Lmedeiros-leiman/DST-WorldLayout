@@ -483,6 +483,46 @@ Two runs of `test/land_offline.lua` failed on saved worlds, both for a fault in 
 - **Measured on 14 saved worlds with that mod**, joined and rings, against the build before: 4 forests are an edge and get no road, as before. 10 are a way through. Joined: 9 of the 10 have a road within 6 tiles of the Moon Stone (before: 1), with 1 to 128 road tiles in the forest; in the tenth the only way to the forest is the Oasis desert. Rings: 8 of the 10 get a loop in the forest (195 to 302 tiles of it). The 34 plain worlds come out the same to the byte, roads and things.
 - **Side effect.** With the fern a plant, a wormhole end finds room in the forest more often: one world that used to fall back to the game's wormholes ("no room for three ends" five times) now gets its four areas, two ends in the forest. The canopy marks still rule most of the forest out for wormholes; that is not changed here.
 
+### The main road, bee hives, and five faults (2026-12-25)
+
+Three reviews of the road writer (Gemini, GPT-6.3 Astra and Claude Fable 5.2), each finding checked against saved worlds before it was taken.
+
+Faults fixed:
+
+- A road led to a wormhole area could cross another and shut in a small patch of land: `plan_leads` cut loops only for the styles that are gone. Seen on `1798127296_OCU_6 joined seed=3`.
+- A whole plan was thrown away, and the game's roads kept, when `cross` bent a stretch onto a point within 2 tiles and so over closed ground. It now splits at the crossing itself when the bend would do that. Seen on `1798028256_L1_1 joined seed=3`.
+- `build` moves a point onto another one under a tile away, which could pull a stretch onto Oasis desert ground. It doesn't when the stretch would touch such ground.
+- A ring could go into a neighbour's room the game keeps roads out of, or a big biome with one such room was counted as small and joined to its neighbour: that room now counts for the biome's size. Seen on `1798127155_OCU_2` and `1798118070_OCF_1`, rings, seed 3.
+- A spawn portal with no open ground beside it made the rings plan fail; now its loop has no bend.
+
+Added:
+
+- **Main road** (`ROADS.main_road`). The game gives weight 3 (cobbles) to its first road only. In a joined world the way from the portal to the Pig King is cobbled instead, and on past both ends to the farthest point of the network. The portal and the Pig King mostly stand at the tip of a short branch, so it may go on from a junction within 20 tiles of the end: the first build looked only at the tip, and in both joined worlds made on the server the cobbles stopped at the two of them. An arm under 15 tiles is not taken. Everything else is a trail, what is left of the game's own cobbled road too.
+- **Bee hives.** A tile within 3 of a killer bee hive costs a new road 200 more, about 35 tiles of plain ground, and the straight pieces the way is drawn with don't cut nearer than 2.5 where the way goes round. What is left is mostly the one road that joins two pieces across a killer bee field: in the 9 worlds with the most, 69 hives stood by a road before and 32 do now. A cost of 1000 instead of 200 saved one hive more, for the same length of road. The game's own roads are not moved either.
+- **Clearing.** Plants were taken off the tiles a road's line runs over. A cobbled road is drawn 3 units wide with an edge of 1 on each side, so trees stood on its edge where the line runs near a tile's side. Now they also go within 2.8 units of a cobbled line and 2 of a trail, whose edges are 2 to 4 wide.
+
+The test checks the cobbled length against the log, that the main road passes the portal and the Pig King, that no plant is left within 0.6 tiles of a cobbled line, and that no road enters a Hooded Forest at the edge of the land even when the plan crosses some other road-free room.
+
+`test/sweep.sh` runs the test over every save that still has the game's roads. The other saves were made with the mod's roads on, so a joined plan there starts from a finished plan and proves nothing.
+
+Measured with `test/land_offline.lua` on the 62 saves that still have the game's roads:
+
+| | Before | After |
+|---|---|---|
+| Runs that pass, joined, seed 3 | 60 of 62 | 62 of 62 |
+| Hives within 2.5 tiles of a road, joined, seed 3 | 134 | 58 |
+| Worlds with none | 27 | 35 |
+| Trees, rocks and the like within half a tile of a road's line, joined, seed 3 | 88 | 1 |
+| The same, rings, seed 3, 20 saves | 158 | 0 |
+
+With joined seed 5 on the same saves and rings seed 3 on 63 (one is the save that failed before), 187 runs in all, every one passes and none falls back to the game's roads. The main road is 110 to 564 tiles long, 366 in the middle, and goes on past both ends in 57 of the 124 joined runs, past one in 61 and past none in 6.
+
+Local dedicated server: two joined worlds of the last build (one saved, with a main road of 210 tiles past both the portal and the Pig King; the other, on its fourth try for a set piece the game itself had missed, was stopped after its roads were written and before the save) and two rings worlds with 5 loops each, saved. No Lua error.
+
+Reviewed by GPT-6.2 Sol (medium), three rounds. Taken: straight pieces of a new road cut past hives the way had gone round, the main road was saved as two lines at a sharp junction, and trails were cleared too narrow. The last two points of round 3 (the rounded ends of a way in the hive test, a label in this test's output) and the main road's way on from a junction came after it and were not reviewed.
+
+Reported and left alone: hairpins and pinches in a ring that shut in no land worth counting, twin points and very short stretches in the saved lines, and order-dependent ties on the Oasis desert's border. Ideas waiting for the owner's pick: dead ends that lead to something, a wormhole beside each ring, and rings that bend past landmarks.
+
 ### Styles
 
 `ROADS.STYLES` holds what each style does. `joined` is the default. Medians over the same 42 saves (land pass option defaults, `test/land_offline.lua style=<name>`):
@@ -495,7 +535,7 @@ Two runs of `test/land_offline.lua` failed on saved worlds, both for a fault in 
 | `ring` | 1 | 7 | 613 | 24% | 4 | 4 | 13 |
 | `sparse` | 1 | 3 | 192 | 9% | 3.2 | 4 | 46.5 |
 
-`spine`, `ring` and `sparse` drop the parts of the mainland they cannot reach, so they are always one piece.
+`spine`, `ring` and `sparse` drop the parts of the mainland they cannot reach, so they are always one piece. The three were taken out of the code on 2026-12-25: no option reached them, world themes are parked, and their branches were why the roads to the wormhole areas skipped the loop cut in `joined`. The numbers stay here for the record.
 
 ### Rings, and one of three per world
 
