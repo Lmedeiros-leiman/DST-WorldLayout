@@ -521,7 +521,30 @@ Local dedicated server: two joined worlds of the last build (one saved, with a m
 
 Reviewed by GPT-6.2 Sol (medium), three rounds. Taken: straight pieces of a new road cut past hives the way had gone round, the main road was saved as two lines at a sharp junction, and trails were cleared too narrow. The last two points of round 3 (the rounded ends of a way in the hive test, a label in this test's output) and the main road's way on from a junction came after it and were not reviewed.
 
-Reported and left alone: hairpins and pinches in a ring that shut in no land worth counting, twin points and very short stretches in the saved lines, and order-dependent ties on the Oasis desert's border. Ideas waiting for the owner's pick: dead ends that lead to something, a wormhole beside each ring, and rings that bend past landmarks.
+Reported and left alone: hairpins and pinches in a ring that shut in no land worth counting, twin points and very short stretches in the saved lines, and order-dependent ties on the Oasis desert's border. Three ideas were left for the owner to pick: see the next section.
+
+### Dead ends, landmark bends, wormholes beside the rings (2026-12-25)
+
+Three ideas from the same reviews that change how a world plays, asked for by the owner after the fixes above.
+
+- **Dead ends** (`finish_ends` in `roads.lua`, joined only). The last step of the first road plan. A loose end with no place of `m.places` within 10 tiles goes on to the nearest one that has no road within 10 tiles, over at most what 25 tiles of plain ground cost, 3 tiles off every other road. The places are the landmarks the wormhole areas use, sinkholes, pig houses, MacTusk camps and graves. With none in reach, a dead end under 20 tiles from its last junction goes, unless it passes a place no other road does (the portal, on `1798028067_P1_1`). Longer ones stay: the owner likes that the joined roads go everywhere.
+- **Bends** (`draw_rings`). The bend that led the first loop past the portal now also leads every other loop past the first of `BENDS` (`land.lua`) that stands in its biome. The same limits hold: at most 45 tiles from the outline, no small patch of land shut in, and after three tries the loop is drawn without.
+- **Wormholes** (`by_loop` and `visit_loops` in `land.lua`, rings only). Among the spots a wormhole rule leaves, one beside a loop without a wormhole is picked first. That alone changed almost nothing (31 to 32 of 44 loops on 7 worlds), since an area's distance bands seldom hold such a spot. So a loop still without one takes an end from an area within 110 walking tiles: not the area's nearest end, not one that would leave another loop without, and only to a spot that is safe, 3 tiles inland, 14 tiles from the area's own ends and 30 from the others', and not in the biome both its other ends stand in.
+
+Before and after on the 62 saves with the game's own roads, seed 3:
+
+| | Before | After |
+|---|---|---|
+| Joined: dead ends that lead nowhere, of all dead ends | 528 of 917 | 328 of 822 |
+| Joined: road, tiles a world | 1052 | 1058 |
+| Rings: loops with a wormhole within 8 tiles | 240 of 379 | 347 of 379 |
+| Rings: loops bent in to a landmark | 0 | 160 |
+
+186 offline runs all pass (62 saved worlds: joined seeds 3 and 5, rings seed 3). On two saves, a world that keeps the game's own roads gets the same wormholes and nests as before. The local dedicated server made one joined and one rings world with this exact code, no Lua error. Not looked at in a game client yet.
+
+Extensive review: 3 rounds with GPT-6.2 Sol (high), verdict: approved; then one round with Claude Fable 5.2 (medium) on 2026-12-27, once its usage limit had reset, verdict: approved, with 278 more offline runs, all passing. Sol also read the late changes of PR #15 that nobody had reviewed, and found the main road fault there. Declined: the 1-in-100 island wormhole may take a loop's only wormhole, a distance off by 0.16 tiles, and an end's own spot blocking a move of 2 tiles.
+
+Left from Fable's round, all small: a dead end led on to a place can turn back sharply on its own road (4 of 139 in 3 of 62 worlds, joined seed 13); a branch to a wormhole area can leave a stub of a tile or two (seen once, in the older code too); the cobbles can still go round a loop but for one stretch (1 of 62 worlds); and no loop bends to Glommer's statue, since the Pig King stands in the same biome and comes first.
 
 ### Styles
 
@@ -539,7 +562,7 @@ Reported and left alone: hairpins and pinches in a ring that shut in no land wor
 
 ### Rings, and one of three per world
 
-Asked for on 2026-12-23: a world picks one of three kinds of roads, "joined where the road kinda goes everywhere", "a sparse with disconnected self contained rings", and the game's own roads as the odd "chaos" one. The option `roads` is `mix` by default: `ROAD_MIX` in `land.lua` holds the three with their chances (joined 50, rings 30, the game's own 20 in 100), and the world's seed picks. The pass logs the kind it picked. `ROAD_STYLE` still overrides it.
+Asked for on 2026-12-23: a world picks one of three kinds of roads, "joined where the road kinda goes everywhere", "a sparse with disconnected self contained rings", and the game's own roads as the odd "chaos" one. The option `roads` is `mix` by default: `ROAD_MIX` in `land.lua` holds the three with their chances (joined 75, rings 15, the game's own 10 in 100; 50, 30 and 20 until 2026-12-27), and the world's seed picks. The pass logs the kind it picked. `ROAD_STYLE` still overrides it.
 
 `rings` (`draw_rings` and `draw_loop` in `roads.lua`). The first build drew circles of 10 to 22 tiles round landmarks. The owner's answer: "the ideia was for the ring to go around the entire biome, not just a part of it, also the ring would kinda not be specifically ring shapped, just a looping road that ends on its beggining." So:
 
