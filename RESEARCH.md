@@ -542,7 +542,9 @@ Before and after on the 62 saves with the game's own roads, seed 3:
 
 186 offline runs all pass (62 saved worlds: joined seeds 3 and 5, rings seed 3). On two saves, a world that keeps the game's own roads gets the same wormholes and nests as before. The local dedicated server made one joined and one rings world with this exact code, no Lua error. Not looked at in a game client yet.
 
-Extensive review, partial: 3 rounds with GPT-6.2 Sol (high), verdict: approved. Claude Fable 5.2, the second reviewer, could not run: "You've hit your Fable limit · resets Dec 27, 6am". Sol also read the late changes of PR #15 that nobody had reviewed, and found the main road fault there. Declined: the 1-in-100 island wormhole may take a loop's only wormhole, a distance off by 0.16 tiles, and an end's own spot blocking a move of 2 tiles.
+Extensive review: 3 rounds with GPT-6.2 Sol (high), verdict: approved; then one round with Claude Fable 5.2 (medium) on 2026-12-27, once its usage limit had reset, verdict: approved, with 278 more offline runs, all passing. Sol also read the late changes of PR #15 that nobody had reviewed, and found the main road fault there. Declined: the 1-in-100 island wormhole may take a loop's only wormhole, a distance off by 0.16 tiles, and an end's own spot blocking a move of 2 tiles.
+
+Left from Fable's round, all small: a dead end led on to a place can turn back sharply on its own road (4 of 139 in 3 of 62 worlds, joined seed 13); a branch to a wormhole area can leave a stub of a tile or two (seen once, in the older code too); the cobbles can still go round a loop but for one stretch (1 of 62 worlds); and no loop bends to Glommer's statue, since the Pig King stands in the same biome and comes first.
 
 ### Styles
 
