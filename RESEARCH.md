@@ -560,7 +560,7 @@ Extensive review, partial: 3 rounds with GPT-6.2 Sol (high), verdict: approved. 
 
 ### Rings, and one of three per world
 
-Asked for on 2026-12-23: a world picks one of three kinds of roads, "joined where the road kinda goes everywhere", "a sparse with disconnected self contained rings", and the game's own roads as the odd "chaos" one. The option `roads` is `mix` by default: `ROAD_MIX` in `land.lua` holds the three with their chances (joined 50, rings 30, the game's own 20 in 100), and the world's seed picks. The pass logs the kind it picked. `ROAD_STYLE` still overrides it.
+Asked for on 2026-12-23: a world picks one of three kinds of roads, "joined where the road kinda goes everywhere", "a sparse with disconnected self contained rings", and the game's own roads as the odd "chaos" one. The option `roads` is `mix` by default: `ROAD_MIX` in `land.lua` holds the three with their chances (joined 75, rings 15, the game's own 10 in 100; 50, 30 and 20 until 2026-12-27), and the world's seed picks. The pass logs the kind it picked. `ROAD_STYLE` still overrides it.
 
 `rings` (`draw_rings` and `draw_loop` in `roads.lua`). The first build drew circles of 10 to 22 tiles round landmarks. The owner's answer: "the ideia was for the ring to go around the entire biome, not just a part of it, also the ring would kinda not be specifically ring shapped, just a looping road that ends on its beggining." So:
 

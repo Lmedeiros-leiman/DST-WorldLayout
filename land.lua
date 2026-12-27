@@ -67,7 +67,7 @@ modimport("roads.lua")
 -- How the roads are rewritten, one of ROADS.STYLES (roads.lua): the option names one, or "mix", which
 -- gives each world one of ROAD_MIX by its seed, with these chances in 100. A file that sets a world's
 -- theme can set ROAD_STYLE before this one is loaded, and then that one counts.
-local ROAD_MIX = { { "joined", 50 }, { "rings", 30 }, { "vanilla", 20 } }
+local ROAD_MIX = { { "joined", 75 }, { "rings", 15 }, { "vanilla", 10 } }
 local STYLE = ROAD_STYLE or (type(ROAD) == "string" and ROAD ~= "mix" and ROAD) or "joined"
 
 local AREAS = 4
