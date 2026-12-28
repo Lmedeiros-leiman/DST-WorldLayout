@@ -591,6 +591,31 @@ Tests, 42 saved worlds, 9 option sets, 378 runs: all pass.
 - Local dedicated server, build 768999: one world with `roads = "rings"` (3 closed roads saved, a road by the portal) and one with `roads = "joined"` (23 roads saved, 2 pieces). No Lua error in either, both saved through the list made at plan time, and the offline test passes on both saves.
 - Planted fault, 8 saves, on the first biome loops: loops allowed out of their biome and onto its edge. Caught on all 8.
 
+## Killer bees to one side: `land.lua`
+
+The owner asked for it on 2026-12-27: the killer bees out of the way in a part of their own, the bee hives on the way through, in half of the worlds.
+
+### What the game does
+
+The task `Killer bees!` (`map/tasks/dst_tasks_forestworld.lua`) is one of ten optional ones, of which a world gets five. Its `entrance_room` is `Waspnests`, always, and it has 1 to 3 more of them among 1 to 3 `Forest` and `FlowerPatch` rooms each. A `Waspnests` room scatters flowers 6, grass 2, bee hives 1 and killer bee hives 1 over half of its tiles, is always connected, and is `RoadPoison`. In 60 saved worlds with the biome, 27 had it as a dead end and 33 as the way from one part of the land to another.
+
+### Rules
+
+- **Ways in.** `ways_in`, as for the swamp, but a side counts however narrow it is: a neck of two tiles is the way into some of these biomes. The way through is the swamp's too (`ways_through`).
+- **Whose tile.** A tile with something on it is off its room's list, and the fill in `read_biomes` gives it to the biome on its left, so hives on the biome's west border were missed. The rooms' outlines (`GetSitePolygon`) decide for those tiles.
+- **The corner.** Patches grown tile by tile from every ninth tile until they have 12 free tiles for each hive (the game's field has about 20), at least 14 walking tiles from every way in and the way through, then 11, then 8. The best has the largest sum of its nearest and its mean distance, with up to 6 tiles more for grass turf. None of it lies within 8 tiles of a landmark, a sinkhole or a wormhole of the game, or 4 of a road's line.
+- **What moves.** Every room-placed killer bee hive of the biome outside the corner. The corner's bee hives take the places they leave, then the plants the hives land on. Same counts of everything. A thing more than 1.011 units off its tile's centre is a set piece's and stays.
+- **Roads.** It runs before the roads. The biome's rooms are no longer road-free in such a world, and the corner is, for good, with 3 tiles around it.
+- **The seed.** The first draws of two streams of `make_rng` differ by a fixed step, so a plain draw would tie the bees' place to the kind of roads (all rings worlds one way, say). The draw's thousandths are used: over 300,000 seeds the share is 50.0% within each kind of road.
+
+### Test results
+
+`test/land_offline.lua` works out the biome's border from the save's rooms and checks: every room-placed hive of the biome in the corner, 4 tiles or more from the way through and 2.5 from any road, on its tile's centre and alone on it; no bee hive moved into the corner; no hive of another biome moved; no road in the corner; with nothing said by the pass, no hive moved. With `killer_bees=100`: all of the runs pass, on 74 saved worlds with the biome.
+
+- Joined roads 28 of 28 runs, rings 28 of 28, the game's own roads 74 of 74. In 73 of the 74 worlds every hive ends up in the corner, at least 10 tiles from a way in, 9 from the way through and 4.5 from a road. The other world, with 29 hives, has no corner with room and stays as it was.
+- With `killer_bees=0`, 14 of 14 worlds come out the same as before the change (joined roads).
+- Local dedicated server, `killer_bees = 100`, joined roads or rings: the biome came up in 13 generation attempts (the game sometimes starts a world over). The hives were moved in 12. One attempt, with 12 hives, had no corner with room, and the game threw that attempt away. The 9 finished worlds with the biome all have their hives in the corner, checked again on the saves by a separate script: 20 tiles or more from the way in, 4.5 or more from a road. No Lua error.
+
 ## Tumbleweed spawners: `land.lua`
 
 Asked for by the owner: a world with 2 spawners felt stingy.

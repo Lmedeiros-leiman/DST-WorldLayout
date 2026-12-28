@@ -421,6 +421,16 @@ end
 -- Where a new road may go
 ---------------------------------------------------------------------------
 
+-- Is the point in a room's outline, the lists WorldSim:GetSitePolygon gives?
+function ROADS.inside(px, py, x, y)
+    local odd, l = false, #px
+    for k = 1, #px do
+        if (py[k] > y) ~= (py[l] > y) and x < (px[l] - px[k]) * (y - py[k]) / (py[l] - py[k]) + px[k] then odd = not odd end
+        l = k
+    end
+    return odd
+end
+
 -- m.step[tile]: what a tile costs to run a road over (absent: closed), m.things[tile]: the points of
 -- things that must stay. The cost wanders by chance over patches of a dozen tiles, so a new road bends
 -- the way the game's do and doesn't run dead straight.
@@ -434,7 +444,8 @@ local function ground(m, entities, root, clutter, rng)
         local shut = false
         local open = false
         for _, t in ipairs(type(tags) == "table" and tags or {}) do shut, open = shut or t == "RoadPoison", open or t == ROADS.THROUGH_TAG end
-        if shut and not (open and m.through) then
+        -- (with the killer bees gathered in a corner, told by land.lua, the rest of their biome is any ground)
+        if shut and not (open and m.through) and tostring(id):match("^([^:]*)") ~= (m.bee_task or 0) then
             -- (an edge forest is not crossed either: a road-free room of it is road-free for good)
             local never = NEVER_CROSS[tostring(id):match("^([^:]*)")] or open
             local xs, ys = G.WorldSim:GetPointsForSite(id)
@@ -447,14 +458,7 @@ local function ground(m, entities, root, clutter, rng)
             for k = 1, #px do
                 x0, x1, y0, y1 = min(x0, px[k]), max(x1, px[k]), min(y0, py[k]), max(y1, py[k])
             end
-            local function inside(x, y)
-                local odd, l = false, #px
-                for k = 1, #px do
-                    if (py[k] > y) ~= (py[l] > y) and x < (px[l] - px[k]) * (y - py[k]) / (py[l] - py[k]) + px[k] then odd = not odd end
-                    l = k
-                end
-                return odd
-            end
+            local function inside(x, y) return ROADS.inside(px, py, x, y) end
             for y = max(0, floor(y0)), min(h - 1, math.ceil(y1)) do
                 for x = max(0, floor(x0)), min(w - 1, math.ceil(x1)) do
                     local i = y * w + x
@@ -464,6 +468,8 @@ local function ground(m, entities, root, clutter, rng)
             end
         end
     end
+
+    for i in pairs(m.bee_corner or {}) do poison[i], hard[i] = true, true end
 
     local things, plant = {}, {}
     for prefab, list in pairs(entities) do

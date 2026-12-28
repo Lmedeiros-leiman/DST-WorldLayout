@@ -1,4 +1,4 @@
--- Land placement: the swamp's zones, wormhole areas, the rare island wormhole, goose nests spread out.
+-- Land placement: the swamp's zones, the killer bees' corner, wormhole areas, the rare island wormhole, goose nests spread out.
 --
 -- Vanilla drops 8 wormholes into random biomes and links them two by two in the order they were
 -- made, so where a wormhole leads is luck: most worlds have one place where several of them
@@ -37,6 +37,12 @@
 -- set pieces in the swamp are left as they are. This runs before the wormholes and nests, so
 -- they are planned around where the tentacles, merms and spiders end up.
 --
+-- The killer bees: the game always puts the field of killer bee hives of the biome "Killer bees!" at
+-- the way in, so whoever goes through walks between them. In half of the worlds (by the seed) the
+-- hives of the biome are gathered in one corner instead, far from every way in and from the way
+-- through, and the bee hives, flowers and grass of that corner take their places. This runs before
+-- the roads, which may then go through the biome and keep out of the corner.
+--
 -- The roads (roads.lua): the game's roads are a dozen loose lines, most of them ending nowhere.
 -- They are joined into one network first, so the swamp, the wormholes and the nests are planned
 -- around the new roads; once the wormhole areas are known, a road is led to each of them. The
@@ -48,11 +54,12 @@ local WORMHOLES = GetModConfigData("wormhole_areas")
 local ISLAND = GetModConfigData("island_wormhole") or 0   -- 0 never, 1 one world in 100, 100 always
 local NESTS = GetModConfigData("spread_nests")
 local SWAMP = GetModConfigData("swamp_zones")
+local BEES = GetModConfigData("killer_bees") or 0      -- worlds in 100 with the killer bees on one side of their biome
 local TUSKS = GetModConfigData("tusk_overpopulation") or 0   -- 0 never, 1 one world in 100, 100 always
 local DEBUG = GetModConfigData("debug_map")
 local ROAD = GetModConfigData("roads")
 local TUMBLE = GetModConfigData("tumbleweed_min") or 0   -- tumbleweed spawners a world has at the least; 0: as the game made it
-if not (WORMHOLES or NESTS or SWAMP or ROAD or TUMBLE > 0 or TUSKS > 0) then
+if not (WORMHOLES or NESTS or SWAMP or ROAD or TUMBLE > 0 or TUSKS > 0 or BEES > 0) then
     return
 end
 -- The game loads map/network (the Graph class) only when generation starts, after mods.
@@ -128,6 +135,15 @@ local SNAP = 6             -- tiles: an entity standing on water counts from the
 local TUMBLE_TASK = "Badlands"
 local TUMBLE_ROOMS = { BGBadlands = true, Badlands = true, BuzzardyBadlands = true }
 local TUMBLE_GAP = 12      -- tiles from an added spawner to every other, where the desert has the room
+local BEE = {
+    TASK = "Killer bees!",   -- the biome (map/tasks/dst_tasks_forestworld.lua): rooms Waspnests, FlowerPatch and Forest
+    GAPS = { 14, 11, 8 },    -- walking tiles from the corner to the ways in and the way through: the first that can be had
+    ROOM = 12,               -- free tiles of the corner for each hive; the game's own field has about 20
+    APART = 2,               -- tiles between two hives (a hive rules out 9 tiles, fewer than ROOM: they always fit)
+    ROAD = 4,                -- tiles from the corner to a road the game made, whose line can be anywhere on its tiles
+    CLEAR = 8,               -- tiles from the corner to a landmark, a sinkhole or a wormhole
+    GRASS = 6,               -- a corner all on grass turf counts as this many tiles further away than one in the trees
+}
 local SWAMP_TASK = "Squeltch"   -- the swamp is this task (map/tasks/forest.lua); its rooms are all marsh turf
 -- what is rearranged: everything else in the swamp stays where it is
 local SWAMP_THINGS = { "marsh_tree", "marsh_bush", "tentacle", "reeds", "pond_mos", "mermhouse", "spiderden" }
@@ -558,7 +574,7 @@ end
 
 -- The ways into a piece of the mainland. sw: its tiles, tiles: the same as a list. Returns its border, per side the
 -- tiles of it that touch that side's land, and the sides with a way in worth the name, the widest first. Two or more
--- of those: the land is a way through. One: an edge of the mainland.
+-- of those: the land is a way through. One: an edge of the mainland. Last, how many tiles of land each side has.
 local function ways_in(m, sw, tiles)
     local w, N = m.w, m.N
     -- the border, and the land outside each way in
@@ -619,7 +635,56 @@ local function ways_in(m, sw, tiles)
         if #gates[a] ~= #gates[b] then return #gates[a] > #gates[b] end
         return a < b
     end)
-    return border, gates, wide
+    return border, gates, wide, side_land
+end
+
+-- The tiles of the ways through sw, from the first side of the list to each of the others: along a road when one
+-- joins them, all of its width, else the shortest walk.
+local function ways_through(m, sw, tiles, gates, sides)
+    local w = m.w
+    local way, way_list = {}, {}
+    if #sides >= 2 then
+        local on_road = {}
+        for _, i in ipairs(tiles) do on_road[i] = m.road[i] end
+        local by_walk, by_road = walk(m, gates[sides[1]], nil, sw), walk(m, gates[sides[1]], nil, on_road)
+        for k = 2, #sides do
+            local from, at, ad = by_road, nil, nil
+            for pass = 1, 2 do
+                for _, i in ipairs(gates[sides[k]]) do
+                    if from[i] ~= nil and (ad == nil or from[i] < ad) then at, ad = i, from[i] end
+                end
+                if at ~= nil then break end
+                from = by_walk
+            end
+            while at ~= nil do
+                if not way[at] then way[at] = true; way_list[#way_list + 1] = at end
+                if from == by_road then   -- along a road: all of its width
+                    local x = at % w
+                    for dy = -ROAD_CLEAR, ROAD_CLEAR do
+                        for dx = -ROAD_CLEAR, ROAD_CLEAR do
+                            local nx, j = x + dx, at + dy * w + dx
+                            if nx >= 0 and nx < w and on_road[j] and not way[j] then way[j] = true; way_list[#way_list + 1] = j end
+                        end
+                    end
+                end
+                local here, x = from[at], at % w
+                local back
+                if here > 0 then
+                    for dy = -1, 1 do
+                        for dx = -1, 1 do
+                            local nx, j = x + dx, at + dy * w + dx
+                            if back == nil and nx >= 0 and nx < w and from[j] ~= nil
+                                and from[j] + ((dx ~= 0 and dy ~= 0) and 3 or 2) == here then
+                                back = j
+                            end
+                        end
+                    end
+                end
+                at = back
+            end
+        end
+    end
+    return way_list
 end
 
 -- Plans where the swamp's things go. Returns the moves, { { record, tile }, ... }, and what
@@ -661,48 +726,7 @@ local function plan_swamp(m, entities, rng)
     local border, gates, wide = ways_in(m, sw, tiles)
 
     -- the way through: from the widest side to each of the others
-    local way, way_list = {}, {}
-    if #wide >= 2 then
-        local on_road = {}
-        for _, i in ipairs(tiles) do on_road[i] = m.road[i] end
-        local by_walk, by_road = walk(m, gates[wide[1]], nil, sw), walk(m, gates[wide[1]], nil, on_road)
-        for k = 2, #wide do
-            local from, at, ad = by_road, nil, nil
-            for pass = 1, 2 do
-                for _, i in ipairs(gates[wide[k]]) do
-                    if from[i] ~= nil and (ad == nil or from[i] < ad) then at, ad = i, from[i] end
-                end
-                if at ~= nil then break end
-                from = by_walk
-            end
-            while at ~= nil do
-                if not way[at] then way[at] = true; way_list[#way_list + 1] = at end
-                if from == by_road then   -- along a road: all of its width
-                    local x = at % w
-                    for dy = -ROAD_CLEAR, ROAD_CLEAR do
-                        for dx = -ROAD_CLEAR, ROAD_CLEAR do
-                            local nx, j = x + dx, at + dy * w + dx
-                            if nx >= 0 and nx < w and on_road[j] and not way[j] then way[j] = true; way_list[#way_list + 1] = j end
-                        end
-                    end
-                end
-                local here, x = from[at], at % w
-                local back
-                if here > 0 then
-                    for dy = -1, 1 do
-                        for dx = -1, 1 do
-                            local nx, j = x + dx, at + dy * w + dx
-                            if back == nil and nx >= 0 and nx < w and from[j] ~= nil
-                                and from[j] + ((dx ~= 0 and dy ~= 0) and 3 or 2) == here then
-                                back = j
-                            end
-                        end
-                    end
-                end
-                at = back
-            end
-        end
-    end
+    local way_list = ways_through(m, sw, tiles, gates, wide)
 
     -- depth and zones
     local sources = {}
@@ -1052,6 +1076,200 @@ local function plan_swamp(m, entities, rng)
         tiles = #tiles, sides = #wide, sizes = sizes, crossed = crossed, t1 = t1 / 2, t2 = t2 / 2, deepest = vals[#vals] / 2,
         counts = table.concat(counts, ", "), groups = { nm, ns }, ground = sw, left = left, bare = bare, loose = loose, way = way_list,
     }
+end
+
+---------------------------------------------------------------------------
+-- The killer bees' corner
+---------------------------------------------------------------------------
+
+-- Plans the corner of the killer bees' biome its hives are gathered in. Returns the moves, { { record, x, z }, ... },
+-- and what was found; or nil and why the hives stay where the game put them. Nothing is added or taken away: the
+-- bee hives of the corner, and the plants the hives land on, go where the hives stood.
+-- markers: the game's wormholes, which the entity index leaves out.
+local function plan_bees(m, root, entities, markers, rng)
+    if m.listed == nil then return nil, "the rooms could not be read" end
+    local w, N = m.w, m.N
+    local key
+    for k, name in pairs(m.biome_names) do
+        if name == BEE.TASK then key = k end
+    end
+    if key == nil then return nil, "this world has no such biome" end
+    local outlines = {}
+    for id in pairs(root:GetNodes(true)) do
+        if tostring(id):match("^([^:]*)") == BEE.TASK then outlines[#outlines + 1] = { G.WorldSim:GetSitePolygon(id) } end
+    end
+    local set, tiles = {}, {}
+    for i = 0, N - 1 do
+        -- a tile with something on it is off its room's list, and on a border m.biome gives it to the biome on its
+        -- left: the rooms' outlines tell whose it is
+        local own = m.biome[i] == key
+        if m.any[i] and not m.listed[i] then
+            own = false
+            for _, o in ipairs(outlines) do own = own or ROADS.inside(o[1], o[2], i % w, math.floor(i / w)) end
+        end
+        if m.pass[i] and own then set[i] = true; tiles[#tiles + 1] = i end
+    end
+
+    -- what the rooms put on each tile. A thing off its tile's centre is a set piece's (see plan_swamp) and stays,
+    -- and so does whatever shares its tile.
+    local on, fixed = {}, {}
+    local function read(prefab)
+        for _, e in ipairs(type(entities[prefab]) == "table" and entities[prefab] or {}) do
+            if type(e) == "table" and e.x and e.z then
+                local tx, ty = math.floor(e.x / 4 + w / 2 + 0.5), math.floor(e.z / 4 + m.h / 2 + 0.5)
+                local i = ty * w + tx
+                if tx >= 0 and tx < w and set[i] then
+                    local x, z = world_xz(m, i)
+                    if on[i] or math.max(math.abs(e.x - x), math.abs(e.z - z)) > 1.011 then fixed[i] = true end
+                    on[i] = { e = e, prefab = prefab }
+                end
+            end
+        end
+    end
+    local kinds = { "beehive", "wasphive" }
+    for prefab in pairs(CLUTTER) do kinds[#kinds + 1] = prefab end
+    table.sort(kinds)
+    for _, prefab in ipairs(kinds) do read(prefab) end
+    local hives = {}
+    for _, i in ipairs(tiles) do
+        if on[i] and on[i].prefab == "wasphive" and not fixed[i] then hives[#hives + 1] = i end
+    end
+    if #hives == 0 then return nil, "it has no killer bee hive" end
+
+    -- every side with land behind it counts as a way in, however narrow: a neck two tiles wide is the way into some
+    local _, gates, _, side_land = ways_in(m, set, tiles)
+    local sides, sources = {}, {}
+    for s = 1, #gates do
+        if side_land[s] >= SIDE_LAND and #gates[s] > 0 then sides[#sides + 1] = s end
+        for _, i in ipairs(gates[s]) do sources[#sources + 1] = i end
+    end
+    if #sides == 0 then return nil, "no way into it was found" end
+    table.sort(sides, function(a, b)
+        if #gates[a] ~= #gates[b] then return #gates[a] > #gates[b] end
+        return a < b
+    end)
+    local way = ways_through(m, set, tiles, gates, sides)
+    for _, i in ipairs(way) do sources[#sources + 1] = i end
+    local far = walk(m, sources, nil, set)   -- half tiles
+
+    local shut = {}   -- no part of the corner
+    local function around(i, r)
+        local x = i % w
+        for dy = -r, r do
+            for dx = -r, r do
+                if x + dx >= 0 and x + dx < w and dx * dx + dy * dy <= r * r then shut[i + dy * w + dx] = true end
+            end
+        end
+    end
+    for _, group in ipairs(LANDMARKS) do
+        for _, i in ipairs(tiles_of(m, group)) do around(i, BEE.CLEAR) end
+    end
+    for _, i in ipairs(tiles_of(m, { "cave_entrance" })) do around(i, BEE.CLEAR) end
+    for _, e in ipairs(type(markers) == "table" and markers or {}) do
+        around(math.floor(e.z / 4 + m.h / 2 + 0.5) * w + math.floor(e.x / 4 + w / 2 + 0.5), BEE.CLEAR)
+    end
+    for _, i in ipairs(tiles) do
+        if m.road_line[i] then around(i, BEE.ROAD - 1) end   -- (that is the line's own tiles and one on each side)
+    end
+    local open = {}   -- where a hive can stand: nothing there but one of the rooms' plants or bee hives
+    for _, i in ipairs(tiles) do
+        local bare = false   -- a set piece's ground on the tile or beside it
+        for dy = -1, 1 do
+            for dx = -1, 1 do
+                local j = i + dy * w + dx
+                bare = bare or (m.pass[j] and not m.listed[j] and not m.any[j])
+            end
+        end
+        open[i] = not bare and not fixed[i] and m.coast[i] >= 2
+            and (not m.any[i] or on[i] ~= nil) and (not m.hard[i] or (on[i] ~= nil and not CLUTTER[on[i].prefab]))
+    end
+
+    -- the corner: of the patches with room for all the hives, grown around every ninth tile, the one furthest away
+    local GRASS = G.WORLD_TILES.GRASS
+    local want = #hives * BEE.ROOM
+    local best, gap
+    for _, g in ipairs(BEE.GAPS) do
+        local function inside(i) return set[i] and not shut[i] and far[i] ~= nil and far[i] >= g * 2 end
+        local top
+        for _, c in ipairs(tiles) do
+            if c % w % 3 == 0 and math.floor(c / w) % 3 == 0 and inside(c) then
+                local patch, seen, room, at = { c }, { [c] = true }, 0, 1
+                local sum, least, grass = 0, far[c], 0
+                while at <= #patch and room < want do
+                    local i = patch[at]
+                    at = at + 1
+                    if open[i] then room = room + 1 end
+                    sum, least = sum + far[i], math.min(least, far[i])
+                    if m.tile[i] == GRASS then grass = grass + 1 end
+                    for _, j in ipairs({ i - 1, i + 1, i - w, i + w }) do
+                        if not seen[j] and inside(j) then seen[j] = true; patch[#patch + 1] = j end
+                    end
+                end
+                if room >= want then
+                    local n = at - 1
+                    local score = least / 2 + sum / n / 2 + BEE.GRASS * grass / n
+                    if top == nil or score > top then
+                        for k = #patch, at, -1 do patch[k] = nil end
+                        top, best, gap = score, patch, least / 2
+                    end
+                end
+            end
+        end
+        if best then break end
+    end
+    if best == nil then return nil, string.format("no corner with room for its %d hives %d tiles from the way through", #hives, BEE.GAPS[#BEE.GAPS]) end
+
+    local corner = {}
+    for _, i in ipairs(best) do corner[i] = true end
+    local function shuffle(list)
+        for k = #list, 2, -1 do
+            local j = rng(k)
+            list[k], list[j] = list[j], list[k]
+        end
+    end
+    local stand, leave = {}, {}   -- hives in the corner, tiles of those that go there
+    for _, i in ipairs(hives) do
+        if corner[i] then stand[#stand + 1] = i else leave[#leave + 1] = i end
+    end
+    local moving = {}
+    for k, i in ipairs(leave) do moving[k] = on[i] end
+    shuffle(best)
+    local taken, to = {}, {}
+    for _, i in ipairs(stand) do taken[i] = true end
+    for _, i in ipairs(best) do
+        if #to == #moving then break end
+        local ok = open[i]
+        for _, o in ipairs(stand) do ok = ok and dist2(m, i, o) >= BEE.APART * BEE.APART end
+        if ok then to[#to + 1] = i; stand[#stand + 1] = i; taken[i] = true end
+    end
+    if #to < #moving then return nil, "no room for its hives in the corner" end
+
+    -- the places the hives leave go to the corner's bee hives first, then to the plants the hives land on;
+    -- a plant with none left takes the place of a bee hive that went
+    shuffle(leave)
+    local spots, moves, out = {}, {}, 0
+    for k, i in ipairs(leave) do spots[k] = { on[i].e.x, on[i].e.z } end
+    local plants, next_spot = {}, 1
+    table.sort(best)
+    for _, i in ipairs(best) do
+        local t = on[i]
+        if t and t.prefab == "beehive" and not fixed[i] and next_spot <= #leave then
+            moves[#moves + 1] = { t.e, spots[next_spot][1], spots[next_spot][2] }
+            next_spot, out = next_spot + 1, out + 1
+            if not taken[i] then spots[#spots + 1] = { t.e.x, t.e.z } end
+        elseif t and taken[i] and t.prefab ~= "wasphive" then
+            plants[#plants + 1] = t
+        end
+    end
+    for _, t in ipairs(plants) do
+        moves[#moves + 1] = { t.e, spots[next_spot][1], spots[next_spot][2] }
+        next_spot = next_spot + 1
+    end
+    for k, t in ipairs(moving) do
+        local x, z = world_xz(m, to[k])
+        moves[#moves + 1] = { t.e, math.floor((x + rng() * 2 - 1) * 100) / 100, math.floor((z + rng() * 2 - 1) * 100) / 100 }
+    end
+    return moves, { tiles = #tiles, sides = #sides, hives = #hives, moved = #moving, out = out, corner = corner, size = #best, gap = gap, way = way }
 end
 
 ---------------------------------------------------------------------------
@@ -2198,7 +2416,10 @@ local function land_pass(root, entities, width, height)
             do_tumble = false
         end
     end
-    if not (do_wormholes or do_nests or SWAMP or do_roads or do_tumble or TUSKS > 0) then return end
+    -- (the thousandths of a draw: two streams' first draws differ by a fixed step, so the whole of it would tie the
+    -- bees' place to the kind of roads)
+    local do_bees = BEES > 0 and make_rng(seed + 67867967)() * 1000 % 1 * 100 < BEES
+    if not (do_wormholes or do_nests or SWAMP or do_roads or do_tumble or TUSKS > 0 or do_bees) then return end
 
     local t0 = G.os and G.os.clock and G.os.clock() or nil
     local m = read_map(entities, width, height)
@@ -2214,7 +2435,66 @@ local function land_pass(root, entities, width, height)
     if m.main == 0 then return end
     local lines = read_roads(m)
     read_biomes(m, root)
-    log("options: wormhole_areas=%s island_wormhole=%s spread_nests=%s swamp_zones=%s tusk_overpopulation=%s tumbleweed_min=%s roads=%s; %d road points, %s", tostring(WORMHOLES), tostring(ISLAND), tostring(NESTS), tostring(SWAMP), tostring(TUSKS), tostring(TUMBLE), ROAD and STYLE or "false", m.road_points, m.biome_note)
+    log("options: wormhole_areas=%s island_wormhole=%s spread_nests=%s swamp_zones=%s killer_bees=%s tusk_overpopulation=%s tumbleweed_min=%s roads=%s; %d road points, %s", tostring(WORMHOLES), tostring(ISLAND), tostring(NESTS), tostring(SWAMP), tostring(BEES), tostring(TUSKS), tostring(TUMBLE), ROAD and STYLE or "false", m.road_points, m.biome_note)
+
+    -- The killer bees before the roads: with their hives in a corner a road may go through the biome.
+    if do_bees and not m.roads_read then
+        log("killer bees: left as the game made them (the roads could not be read)")
+    elseif do_bees then
+        local ok, moves, info, said = G.pcall(function()
+            local moves, info = plan_bees(m, root, entities, markers, make_rng(seed + 86028121))
+            if moves == nil then return nil, info end
+            local lines = { string.format("killer bees: on one side of their biome (%d tiles, %s): %d of its %d hives moved to a corner of %d tiles, %.1f tiles from the way through; %d bee hives moved out of it",
+                info.tiles, info.sides >= 2 and string.format("a way through between %d sides", info.sides) or "a dead end",
+                info.moved, info.hives, info.size, info.gap, info.out) }
+            if DEBUG then
+                local function list_of(set)
+                    local list = {}
+                    for i = 0, m.N - 1 do
+                        if set[i] then list[#list + 1] = (i % m.w) .. "," .. math.floor(i / m.w) end
+                    end
+                    return table.concat(list, " ")
+                end
+                lines[2] = "killer bees: their corner: " .. list_of(info.corner)
+                local way = {}
+                for _, i in ipairs(info.way) do way[i] = true end
+                lines[3] = "killer bees: the way past them: " .. list_of(way)
+            end
+            return moves, info, lines
+        end)
+        if ok and moves ~= nil then
+            for _, mv in ipairs(moves) do
+                local e = mv[1]
+                mv[4], mv[5] = e.x, e.z
+                e.x, e.z = mv[2], mv[3]
+            end
+            local indexed, err = G.pcall(index_entities, m, entities)   -- swapped in whole, or not at all
+            if indexed then
+                -- a tile left empty is a room's ground again, not a set piece's
+                for _, mv in ipairs(moves) do
+                    local i = math.floor(mv[5] / 4 + m.h / 2 + 0.5) * m.w + math.floor(mv[4] / 4 + m.w / 2 + 0.5)
+                    if not m.any[i] then m.listed[i] = true end
+                end
+                -- no road into the corner, nor within reach of the bees of a hive at its edge
+                m.bee_task, m.bee_corner = BEE.TASK, {}
+                for i in pairs(info.corner) do
+                    for dy = -BEE.ROAD + 1, BEE.ROAD - 1 do
+                        for dx = -BEE.ROAD + 1, BEE.ROAD - 1 do
+                            if dx * dx + dy * dy < BEE.ROAD * BEE.ROAD then m.bee_corner[i + dy * m.w + dx] = true end
+                        end
+                    end
+                end
+                for _, l in ipairs(said) do log("%s", l) end
+            else
+                for _, mv in ipairs(moves) do mv[1].x, mv[1].z = mv[4], mv[5] end
+                log("error after the killer bee plan, they are put back as the game made them: %s", tostring(err))
+            end
+        elseif ok then
+            log("killer bees: left as the game made them (%s)", tostring(info))
+        else
+            log("error in the killer bee plan, they are left as the game made them: %s", tostring(moves))
+        end
+    end
 
     -- The roads first, then the swamp, whose things keep off them and whose way through follows
     -- them; the rest is planned around where its dangers end up.

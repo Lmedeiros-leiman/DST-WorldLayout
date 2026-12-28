@@ -44,6 +44,13 @@ A Don't Starve Together server mod, named "Good World Gen tweaks" in game. Playe
 - The swamp is all the marsh turf joined to the swamp biome's marsh. A swamp under 600 tiles, or too narrow for three zones, is left as the game made it, and so is any swamp when the plan fails or the world's roads can't be read.
 - It runs before the wormholes and goose nests are planned, so those keep their distances from where the tentacles, merms and spiders end up.
 
+**Killer bees to one side** (option, half of the worlds, picked by the seed). About half of all worlds have the game's killer bee biome, and the game puts its field of killer bee hives right at the way in, so whoever goes through walks between them. In these worlds the hives are gathered in one corner of the biome instead:
+
+- The corner is the patch with room for all the hives that lies furthest from every way in and from the way through, at least 14 walking tiles off (11, then 8, when there is none), on grass where it can be had, 8 tiles from a landmark, sinkhole or wormhole and off the game's roads.
+- The corner's bee hives, and the plants the hives land on, take the places the killer bees leave. So the way through keeps bee hives, flowers and grass, and nothing is added or removed.
+- A hive that belongs to a set piece stays where it is. When no corner has the room, the biome stays as the game made it.
+- With joined roads or rings, a road may then go through the rest of the biome, and none goes into the corner. In the other half of the worlds the killer bee field stays at the entrance, road-free as the game has it.
+
 **Tumbleweed spawners, at least 5** (option). The game scatters tumbleweed spawners over the Dragonfly's desert by chance, so a world can end up with 2 or with 16; each keeps 4 to 7 tumbleweeds rolling. A world with fewer than 5 gets more, up to 5. They go in the same kinds of desert room the game uses, never in the Dragonfly's own room, on bare land a tile from the water and 12 tiles from every other spawner where the desert has the room. The game's own spawners stay where they are. A world with no spawner at all gets none, and so does a world whose tumbleweed setting was changed from the default.
 
 **Roads** (option). Each world gets one of three kinds of roads, picked by its seed: joined roads in 75 worlds of 100, rings in 15, and the game's own roads untouched in 10. The option can also fix one kind for every world.
@@ -87,6 +94,7 @@ A piece that doesn't fit, or fails to place, is left to vanilla. A world whose o
 | `spread_nests` | on | Move goose nests that have another nest or a MacTusk camp within 40 tiles, and up to two more, to the parts of the mainland with no landmark, camp or nest |
 | `tusk_overpopulation` | 1 in 100 | Every MacTusk camp on the mainland becomes a village of five camps: never, 1 world in 100, or always |
 | `swamp_zones` | on | Rearrange the swamp's own things into an edge of trees and bushes, a middle of merm and spider groups and a centre of tentacles and reeds |
+| `killer_bees` | half of the worlds | Gather the killer bee hives of the killer bee biome in one corner, away from the way through: never, half of the worlds, or always |
 | `tumbleweed_min` | 5 | A world with fewer tumbleweed spawners than this gets more, in the Dragonfly's desert: the game's count, 4, 5, 6 or 8 |
 | `roads` | one of three | `mix`: joined (75 worlds in 100), rings (15) or the game's own roads (10), picked by the world's seed. Or one of `joined`, `rings`, off (the game's own) for every world |
 | `debug_map` | off | Print the tile map to the server log (for the tests) |
@@ -95,7 +103,7 @@ A piece that doesn't fit, or fails to place, is left to vanilla. A world whose o
 
 | To | Run |
 |---|---|
-| Test | `test/gen.sh` then `test/check.py` (needs a local dedicated server; see [test/](test)). `lua5.1 test/land_offline.lua <save>` runs the land placement (roads, swamp zones, the MacTusk meme, wormholes, nests) on a saved world without the game and checks the result (the island wormhole against the game's own scripts, when their folder is there); `lua5.1 test/arena_wormhole_offline.lua` checks the Scion fight wormhole with the game's own teleporter and arena code |
+| Test | `test/gen.sh` then `test/check.py` (needs a local dedicated server; see [test/](test)). `lua5.1 test/land_offline.lua <save>` runs the land placement (roads, swamp zones, the killer bees, the MacTusk meme, wormholes, nests) on a saved world without the game and checks the result (the island wormhole against the game's own scripts, when their folder is there); `lua5.1 test/arena_wormhole_offline.lua` checks the Scion fight wormhole with the game's own teleporter and arena code |
 | Build an upload | `tools/pack.sh`, upload `build/world-layout/` with `preview.png` as the Workshop preview, then `tools/pack.sh --record test` (or `live`) |
 
 Workshop item ids are in `workshop.ids`, every upload in `releases.txt`.
