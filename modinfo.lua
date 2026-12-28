@@ -1,5 +1,5 @@
 name = "Good World Gen tweaks"
-description = "Server-side world generation tweaks. Players don't need to download anything."
+description = "Changes how new worlds are generated: ocean landmarks near the coast, wormholes in four linked areas, joined roads, a swamp with zones and more. Each change has its own option. Needs a new world. Players don't need to download anything."
 author = "Frytura"
 version = "0.1.0"
 
@@ -11,6 +11,9 @@ reign_of_giants_compatible = false
 all_clients_require_mod = false
 client_only_mod = false
 server_filter_tags = {}
+
+icon_atlas = "modicon.xml"
+icon = "modicon.tex"
 
 configuration_options = {
     {

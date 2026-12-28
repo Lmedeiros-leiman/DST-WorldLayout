@@ -1,0 +1,26 @@
+[b]A server mod that changes how new worlds are generated. Players download nothing.[/b]
+
+It acts when a world is made, so it needs a new world. Worlds you already have keep their layout. Caves are not changed.
+
+[h1]What changes[/h1]
+[list]
+[*][b]Ocean closer to land.[/b] Moon Quay, Pearl's island, Crab King, the salt ponds and the Waterlogged forests move to the water around the mainland. The Waterlogged forests join into one giant forest, and the open sea gets a few extra finds.
+[*][b]Wormholes worth taking.[/b] 12 wormholes in four areas of the mainland. Each area links straight to the other three.
+[*][b]Roads that lead somewhere.[/b] Most worlds get one joined road network, past the portal and out to the landmarks. Some get closed loops around whole biomes, and a few keep the game's own roads.
+[*][b]A swamp with zones.[/b] Trees and spiky bushes on the edge, merms and spiders further in, reeds and tentacles in the middle.
+[*][b]Killer bees to one side.[/b] In half of the worlds that have the killer bee field, the hives sit in one corner, off the way through.
+[*][b]Goose nests spread out.[/b] They move away from each other, towards the empty ends of the map.
+[*][b]More tumbleweeds.[/b] At least five tumbleweed spawners in every world with the Dragonfly's desert.
+[/list]
+
+There are also two rare surprises, each in about one world in a hundred. You can turn them off.
+
+[h1]Options[/h1]
+Each change has its own setting under Configure Mod. Choose them before you generate the world.
+
+[h1]Good to know[/h1]
+[list]
+[*]Turn the mod on for the server, then generate a new world.
+[*]When a change has no room in a world, that part stays as the game made it.
+[*]One thing works while you play: a wormhole inside the Celestial Scion arena shuts during the fight.
+[/list]

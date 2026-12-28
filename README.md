@@ -98,7 +98,7 @@ A piece that doesn't fit, or fails to place, is left to vanilla. A world whose o
 | Test | `test/gen.sh` then `test/check.py` (needs a local dedicated server; see [test/](test)). `lua5.1 test/land_offline.lua <save>` runs the land placement (roads, swamp zones, the MacTusk meme, wormholes, nests) on a saved world without the game and checks the result (the island wormhole against the game's own scripts, when their folder is there); `lua5.1 test/arena_wormhole_offline.lua` checks the Scion fight wormhole with the game's own teleporter and arena code |
 | Build an upload | `tools/pack.sh`, upload `build/world-layout/` with `preview.png` as the Workshop preview, then `tools/pack.sh --record test` (or `live`) |
 
-Workshop item ids are in `workshop.ids`, every upload in `releases.txt`.
+Workshop item ids are in `workshop.ids`, every upload in `releases.txt`. The Workshop page's text is `workshop/page.txt` and its pictures are the numbered files beside it, in order; the maps in them are real saves, the before and after ones from one seed.
 
 ## More
 
