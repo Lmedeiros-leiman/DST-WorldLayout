@@ -907,6 +907,11 @@ do
         check(#of.spiderden == 0, "%d spider dens moved", #of.spiderden)
         check(#of.mermhouse == (city or 0), "%d merm houses moved, the pass said a city of %s", #of.mermhouse, tostring(city))
         if opts.merm_city == 0 then check(city == nil, "a merm city with the option off") end
+        if opts.merm_city == 100 and city == nil then
+            local why
+            for _, l in ipairs(lines) do why = why or l:match("left where the game put them %((.*)%)") end
+            check(why ~= nil, "no merm city with the option at 100, and the pass said no reason")
+        end
         if city then
             local mx, my, far, tight = 0, 0, 0, math.huge
             for _, i in ipairs(of.mermhouse) do mx, my = mx + i % w / city, my + math.floor(i / w) / city end

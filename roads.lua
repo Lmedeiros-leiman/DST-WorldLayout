@@ -848,6 +848,27 @@ local function cut_loops(g)
     return cut
 end
 
+-- the land between a run of points and the straight line from its first to its last: the biggest patch on one side
+local function swept(g, pts)
+    local a, b = g.V[pts[1]], g.V[pts[#pts]]
+    local lx, ly = b.x - a.x, b.y - a.y
+    local long = max(sqrt(lx * lx + ly * ly), 1e-6)
+    local most, patch, u0, h0 = 0, 0, 0, 0
+    for k = 2, #pts do
+        local p = g.V[pts[k]]
+        local u, h = ((p.x - a.x) * lx + (p.y - a.y) * ly) / long, ((p.y - a.y) * lx - (p.x - a.x) * ly) / long
+        if h0 * h < 0 then   -- across the line: one patch ends there
+            local c = u0 + (u - u0) * h0 / (h0 - h)
+            most = max(most, abs(patch + h0 * (c - u0) / 2))
+            patch, u0, h0 = 0, c, 0
+        end
+        patch = patch + (h0 + h) / 2 * (u - u0)
+        if h == 0 then most, patch = max(most, abs(patch)), 0 end
+        u0, h0 = u, h
+    end
+    return max(most, abs(patch))
+end
+
 -- replaces the worst zigzags with a shorter way
 local function straighten(m, g)
     local done, tried = 0, {}
@@ -865,12 +886,7 @@ local function straighten(m, g)
                     pts[#pts + 1] = c
                     local d = dist(g, v, c)
                     local ratio = len / max(d, 1e-6)
-                    local land = 0   -- between the run and the straight line
-                    for k = 1, #pts do
-                        local p, q = g.V[pts[k]], g.V[pts[k % #pts + 1]]
-                        land = land + p.x * q.y - q.x * p.y
-                    end
-                    if #es >= 2 and c ~= v and d >= BEND_MIN and abs(land) / 2 < BEND_LAND and ratio >= BEND_RATIO and (br == nil or ratio > br)
+                    if #es >= 2 and c ~= v and d >= BEND_MIN and ratio >= BEND_RATIO and (br == nil or ratio > br) and swept(g, pts) < BEND_LAND
                         and not tried[v .. ":" .. c] and edge_between(g, v, c) == nil then
                         best, br = { v, c, {}, len, s.weight }, ratio
                         for k, o in ipairs(es) do best[3][k] = o end
@@ -1623,10 +1639,10 @@ local function local_roads(m, g, t, portal)
         return at
     end
     -- where the roads must go: beside the places in the biome, and inside each way to another one
-    local goals = {}
+    local goals, whose = {}, {}   -- whose: the place such a tile is beside
     local function goal(i, lo, hi)
         local at = open_near(i, lo, hi)
-        if at ~= nil then goals[#goals + 1] = at end
+        if at ~= nil and not whose[at] then goals[#goals + 1] = at; whose[at] = i end
     end
     for _, i in ipairs(m.places) do
         if mine[i] then goal(i, 3, 5) end
@@ -1712,7 +1728,7 @@ local function local_roads(m, g, t, portal)
         local on = raster(m, g)
         local pick, pd
         for i in pairs(todo) do
-            local d = road_near(on, w, i, 40)
+            local d = road_near(on, w, whose[i], 40)
             if d <= LOCAL_NEAR then todo[i] = nil
             elseif pd == nil or d < pd or (d == pd and i < pick) then pick, pd = i, d end
         end
