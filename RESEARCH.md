@@ -615,10 +615,10 @@ The owner on the first maps with every kind of road side by side: the rings are 
 
 | | Joined | Local roads |
 |---|---|---|
-| Length, against the game's roads | 93% | 133% |
+| Length, against the game's roads | 93% | 134% |
 | Tiles of the game's roads kept | 72% | 93% |
 | Worlds with one network | 39 of 40 | |
-| Ground of the chosen biomes within 10 walking tiles of a road | | 89% (the game's roads: 58%) |
+| Ground of the chosen biomes within 10 walking tiles of a road | | 89% (the game's roads: 57%) |
 
 Options off (`roads` and `swamp_zones`): 10 of 10 worlds come out the same as before the change. Local dedicated server, build 768999: three finished worlds with joined roads, all one network, one of them with a merm city of 11 houses, and one with local roads in 5 biomes, each with a wormhole beside its roads. No Lua error.
 

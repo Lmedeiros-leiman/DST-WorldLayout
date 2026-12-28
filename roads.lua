@@ -1639,10 +1639,12 @@ local function local_roads(m, g, t, portal)
         return at
     end
     -- where the roads must go: beside the places in the biome, and inside each way to another one
-    local goals, whose = {}, {}   -- whose: the place such a tile is beside
+    local goals, whose = {}, {}   -- whose: the places such a tile is beside
     local function goal(i, lo, hi)
         local at = open_near(i, lo, hi)
-        if at ~= nil and not whose[at] then goals[#goals + 1] = at; whose[at] = i end
+        if at == nil then return end
+        if whose[at] == nil then goals[#goals + 1] = at; whose[at] = {} end
+        table.insert(whose[at], i)
     end
     for _, i in ipairs(m.places) do
         if mine[i] then goal(i, 3, 5) end
@@ -1728,7 +1730,8 @@ local function local_roads(m, g, t, portal)
         local on = raster(m, g)
         local pick, pd
         for i in pairs(todo) do
-            local d = road_near(on, w, whose[i], 40)
+            local d = 0
+            for _, p in ipairs(whose[i]) do d = max(d, road_near(on, w, p, 40)) end
             if d <= LOCAL_NEAR then todo[i] = nil
             elseif pd == nil or d < pd or (d == pd and i < pick) then pick, pd = i, d end
         end
