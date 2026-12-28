@@ -3,10 +3,10 @@
 -- The save's wormholes are turned back into markers (the state land.lua sees in the game), the
 -- pass runs, and the result is checked and printed: one "PAIR" line per wormhole pair and one
 -- "NEST" line per goose nest, in tile coordinates. Exits nonzero when a check fails.
--- Options: wormhole_areas, island_wormhole, spread_nests, swamp_zones, killer_bees, tusk_overpopulation, tumbleweed_min, roads (as in modinfo.lua), seed,
--- style=vanilla|joined|rings (one road style for the run, whatever the option says).
+-- Options: wormhole_areas, island_wormhole, spread_nests, swamp_zones, merm_city, killer_bees, tusk_overpopulation, tumbleweed_min, roads (as in modinfo.lua), seed,
+-- style=vanilla|joined|local (one road style for the run, whatever the option says).
 -- tumbleweed_setting=rare|often|... is the world's own tumbleweed setting, handed to the wrapped Generate in its level.
--- roads=mix|joined|rings|false as the option has it (mix: joined, rings or the game's own, by the seed); true stands for joined.
+-- roads=mix|joined|local|false as the option has it (mix: joined, local or the game's own, by the seed); true stands for joined.
 -- plant=1 makes a 6x6 square of the swamp a set piece's ground (off the rooms' lists), to check
 -- that nothing in or beside it is moved. With swamp_zones on, a swamp the pass leaves as the
 -- game made it fails the run, unless swamp_left=1 says this world's swamp is one it can't do.
@@ -18,7 +18,7 @@
 -- Run from the mod's folder. A save is code: it is run with no globals.
 
 local path = assert(arg[1], "usage: lua5.1 test/land_offline.lua <save file> [key=value ...]")
-local opts = { wormhole_areas = true, island_wormhole = 1, spread_nests = true, swamp_zones = true, killer_bees = 50, tusk_overpopulation = 1, roads = true, debug_map = true, tumbleweed_min = 5 }
+local opts = { wormhole_areas = true, island_wormhole = 1, spread_nests = true, swamp_zones = true, merm_city = 33, killer_bees = 50, tusk_overpopulation = 1, roads = true, debug_map = true, tumbleweed_min = 5 }
 local seed, plant, swamp_left, bees_left, style, tumbleweed_setting
 for k = 2, #arg do
     local key, v = arg[k]:match("^([%w_]+)=(.*)$")
@@ -233,7 +233,15 @@ local forest_map = { Generate = function(prefab, ...)
     GLOBAL.Graph.SwapOutWormholeMarkers(root, ents, w, h)
     return { ents = ents, map = { prefab = prefab, width = w, height = h, roads = save.map.roads } }, ...
 end }
-modimport = function(name) dofile(name) end
+-- a mod's files see only what the game hands a mod (CreateEnvironment in mods.lua), so not next, pcall or setmetatable
+local mod_env = { pairs = pairs, ipairs = ipairs, print = function(...) return print(...) end, math = math, table = table, type = type,
+    string = string, tostring = tostring, GetModConfigData = function(...) return GetModConfigData(...) end,
+    ROAD_STYLE = ROAD_STYLE }
+modimport = function(name)
+    mod_env.GLOBAL = GLOBAL
+    setfenv(assert(loadfile(name)), mod_env)()
+end
+mod_env.modimport = modimport
 
 GLOBAL = {
     WorldSim = {
@@ -257,7 +265,7 @@ GetModConfigData = function(name) return opts[name] end
 local lines = {}
 local real_print = print
 print = function(s) lines[#lines + 1] = tostring(s); real_print(s) end
-dofile("land.lua")
+modimport("land.lua")
 local no_roads = {}   -- rooms the game keeps roads out of
 root = { wormholeprefab = "wormhole", GetNodes = function()
     local nodes = {}
@@ -854,12 +862,12 @@ do
                     check(nearest(i, way) >= 5.6, "%s moved to %d,%d, %.1f tiles from the way through", b.prefab, x, y, nearest(i, way))
                 end
             end
-            if b.prefab == "pond_mos" or b.prefab == "mermhouse" or b.prefab == "spiderden" then bigs[#bigs + 1] = i end
+            if b.prefab == "pond_mos" then bigs[#bigs + 1] = i end
         end
         for a = 1, #bigs do
             for b = a + 1, #bigs do
                 local d = nearest(bigs[a], { bigs[b] })
-                check(d >= 3, "ponds, merm houses or spider dens at %d,%d and %d,%d are %.1f tiles apart", bigs[a] % w, math.floor(bigs[a] / w),
+                check(d >= 3, "ponds at %d,%d and %d,%d are %.1f tiles apart", bigs[a] % w, math.floor(bigs[a] / w),
                     bigs[b] % w, math.floor(bigs[b] / w), d)
             end
         end
@@ -892,23 +900,38 @@ do
             if nearest(i, of.tentacle) <= 3 then guarded = guarded + 1 end
         end
         check(#of.tentacle < #of.reeds or guarded >= 0.95 * #of.reeds, "%d of %d reeds have a tentacle within 3 tiles", guarded, #of.reeds)
-        -- merm houses and spider dens in groups, a spider group beside a merm group
-        local function grouped(list)
-            local n = 0
-            for a, i in ipairs(list) do
-                local rest = {}
-                for b, j in ipairs(list) do
-                    if a ~= b then rest[#rest + 1] = j end
-                end
-                if nearest(i, rest) <= 8 then n = n + 1 end
-            end
-            return n
+        -- The spider dens stand where the game put them, and so do the merm houses, but in a world with a merm city:
+        -- there all of the swamp's own stand together, 2.5 tiles or more apart, with no tentacle or pond moved among them.
+        local city
+        for _, l in ipairs(lines) do city = city or tonumber(l:match("swamp: a merm city of (%d+) houses")) end
+        check(#of.spiderden == 0, "%d spider dens moved", #of.spiderden)
+        check(#of.mermhouse == (city or 0), "%d merm houses moved, the pass said a city of %s", #of.mermhouse, tostring(city))
+        if opts.merm_city == 0 then check(city == nil, "a merm city with the option off") end
+        if opts.merm_city == 100 and city == nil then
+            local why
+            for _, l in ipairs(lines) do why = why or l:match("left where the game put them %((.*)%)") end
+            check(why ~= nil, "no merm city with the option at 100, and the pass said no reason")
         end
-        check(#of.mermhouse < 2 or grouped(of.mermhouse) >= 0.8 * #of.mermhouse, "%d of %d merm houses have another within 8 tiles", grouped(of.mermhouse), #of.mermhouse)
-        check(#of.spiderden < 2 or grouped(of.spiderden) >= 0.8 * #of.spiderden, "%d of %d spider dens have another within 8 tiles", grouped(of.spiderden), #of.spiderden)
-        local rivals = math.huge
-        for _, i in ipairs(of.mermhouse) do rivals = math.min(rivals, nearest(i, of.spiderden)) end
-        check(#of.mermhouse == 0 or #of.spiderden == 0 or rivals <= 12, "the nearest spider den is %.1f tiles from a merm house", rivals)
+        if city then
+            local mx, my, far, tight = 0, 0, 0, math.huge
+            for _, i in ipairs(of.mermhouse) do mx, my = mx + i % w / city, my + math.floor(i / w) / city end
+            for a, i in ipairs(of.mermhouse) do
+                far = math.max(far, math.sqrt((i % w - mx) ^ 2 + (math.floor(i / w) - my) ^ 2))
+                local rest = {}
+                for b, j in ipairs(of.mermhouse) do if a ~= b then rest[#rest + 1] = j end end
+                local d = nearest(i, rest)
+                tight = math.min(tight, d)
+                check(d <= 8, "the merm house at %d,%d stands %.1f tiles from the next", i % w, math.floor(i / w), d)
+            end
+            check(city >= 4 and tight >= 2.5, "merm city: %d houses, two of them %.1f tiles apart", city, tight)
+            check(far <= 6 + city, "merm city: a house %.1f tiles from its middle", far)
+            for _, p in ipairs({ "tentacle", "pond_mos" }) do
+                for _, i in ipairs(of[p]) do
+                    check(nearest(i, of.mermhouse) > 3, "%s moved to %d,%d, in the merm city", p, i % w, math.floor(i / w))
+                end
+            end
+            print(string.format("CITY %d merm houses, the farthest %.1f tiles from the middle, two nearest %.1f apart", city, far, tight))
+        end
         -- Set pieces' things stand where their layout says, a room's within 1 unit of its tile's
         -- centre: none of the swamp's things that stood further off was moved, nor anything within
         -- 2 tiles of one (or of such a pond), and nothing was moved there.
@@ -962,9 +985,9 @@ do
             for _, l in ipairs(lines) do said = tonumber(l:match("(%d+) in or beside set pieces left alone")) or said end
             check(said > 0, "the pass left nothing alone beside the planted set piece")
         end
-        print(string.format("SWAMP %d tiles, %d way tiles; moved %d of %d; trees and bushes in the edge zone %d of %d; nearest to border or way: tentacle %.1f, merm house %.1f, spider den %.1f tiles; depth (median) trees %d, tentacles %d, reeds %d; reeds with a tentacle within 3 tiles %d of %d; merm house to nearest den %.1f",
+        print(string.format("SWAMP %d tiles, %d way tiles; moved %d of %d; trees and bushes in the edge zone %d of %d; nearest to border or way: tentacle %.1f, merm house %.1f, spider den %.1f tiles; depth (median) trees %d, tentacles %d, reeds %d; reeds with a tentacle within 3 tiles %d of %d",
             n_swamp, #way, #moved, #swamp_before, at_edge, #plants, least.tentacle, least.mermhouse, least.spiderden,
-            median(plants), median(of.tentacle), median(of.reeds), guarded, #of.reeds, rivals))
+            median(plants), median(of.tentacle), median(of.reeds), guarded, #of.reeds))
     end
 end
 
@@ -1081,7 +1104,7 @@ do
     check(same(save.map.roads, roads_before), "the game's own list of roads was changed in place")
     if type(opts.roads) == "string" and style == nil then   -- the option names the style, or lets the seed pick
         for _, l in ipairs(lines) do style = style or l:match("road kind for this world, by its seed: (%a+)") or l:match("options: .- roads=(%a+);") end
-        if opts.roads == "mix" then check(style == "joined" or style == "rings" or style == "vanilla", "the mix gave style %s", tostring(style))
+        if opts.roads == "mix" then check(style == "joined" or style == "local" or style == "vanilla", "the mix gave style %s", tostring(style))
         else check(style == opts.roads, "option roads=%s, the pass used %s", opts.roads, tostring(style)) end
     end
     if not opts.roads or style == "vanilla" then
@@ -1155,16 +1178,19 @@ do
         end
         local function tile(x, y) return math.floor(y + 0.5) * w + math.floor(x + 0.5) end
         local was, on = {}, {}
-        -- rings keep none of the game's roads, so nothing is excused for having been one
-        if style ~= "rings" then
-            for _, r in ipairs(game_roads) do samples(r, function(x, y) was[tile(x, y)] = true end) end
-        end
+        for _, r in ipairs(game_roads) do samples(r, function(x, y) was[tile(x, y)] = true end) end
         local shut = {}   -- ground of the rooms the game keeps roads out of
         for i, id in pairs(room_of) do if no_roads[id] then shut[i] = true end end
-        -- a joined road may cross such a room to join two pieces, when the pass says it did; never the Oasis desert,
-        -- nor a Hooded Forest at the edge of the land
-        local crossings = 0
-        for _, l in ipairs(lines) do crossings = tonumber(l:match("roads: (%d+) of the new stretches cross ground")) or crossings end
+        -- a joined road may cross such a room to join two pieces, when the pass says it did; the Oasis desert too when
+        -- it says so, 8 tiles or more from the lake and 5 from the Antlion; never a Hooded Forest at the edge of the land
+        local crossings, desert, oasis = 0, false, {}
+        for _, l in ipairs(lines) do
+            crossings = tonumber(l:match("roads: (%d+) of the new stretches cross ground")) or crossings
+            desert = desert or l:find("the Oasis desert is among it", 1, true) ~= nil
+        end
+        for prefab, d in pairs({ oasislake = 8, antlion_spawner = 5 }) do
+            for _, e in ipairs(ents[prefab] or {}) do oasis[#oasis + 1] = { e.x / 4 + w / 2, e.z / 4 + h / 2, d, prefab } end
+        end
         local off, inside, crossed = 0, 0, 0
         for k, r in ipairs(roads) do
             check(type(r[1]) == "number" and #r[2] >= 3, "road %d has weight %s and %d points", k, tostring(r[1]), #r[2])
@@ -1174,9 +1200,15 @@ do
                 if i ~= last then
                     last = i
                     on[i] = true
-                    if not main[i] then off = off + 1; check(off > 3, "road %d is off the mainland at %d,%d", k, i % w, math.floor(i / w)) end
-                    if shut[i] and not was[i] then
-                        if crossings > 0 and tostring(room_of[i]):match("^([^:]*)") ~= "Lightning Bluff" and not hooded[room_of[i]] then crossed = crossed + 1
+                    if not main[i] and not was[i] then off = off + 1; check(off > 3, "road %d is off the mainland at %d,%d", k, i % w, math.floor(i / w)) end
+                    -- (a tile in no room's list, on the line between two: only one side of it or none is such a room)
+                    local sides = (shut[i + 1] and 1 or 0) + (shut[i - 1] and 1 or 0) + (shut[i + w] and 1 or 0) + (shut[i - w] and 1 or 0)
+                    if shut[i] and sides >= 2 and not (was[i] or was[i + 1] or was[i - 1] or was[i + w] or was[i - w]) then   -- (a road of the game led round a thing moves a tile)
+                        if crossings > 0 and (desert or tostring(room_of[i]):match("^([^:]*)") ~= "Lightning Bluff") and not hooded[room_of[i]] then
+                            crossed = crossed + 1
+                            for _, o in ipairs(oasis) do
+                                check((x - o[1]) ^ 2 + (y - o[2]) ^ 2 >= o[3] ^ 2, "road %d passes %.1f tiles from the %s", k, math.sqrt((x - o[1]) ^ 2 + (y - o[2]) ^ 2), o[4])
+                            end
                         else
                             inside = inside + 1
                             check(inside > 3, "road %d goes into %s at %d,%d, where the game puts none", k, room_of[i], i % w, math.floor(i / w))
@@ -1346,10 +1378,7 @@ do
             return best
         end
         local p = (ents.multiplayer_portal or ents.spawnpoint_master or {})[1]
-        -- the rings style says so when no ring had room by the portal
-        local no_portal_ring = false
-        for _, l in ipairs(lines) do no_portal_ring = no_portal_ring or (l:find("rings, .- none by the spawn portal") ~= nil) end
-        local portal_at = p and served("the spawn portal", { p }, PORTAL_NEAR, no_portal_ring) or -1
+        local portal_at = p and served("the spawn portal", { p }, PORTAL_NEAR) or -1
         if portal == "led there" or portal == "had one" then check(portal_at <= PORTAL_NEAR + 0.75, "the pass says the portal has a road, it is %.1f tiles away", portal_at) end
         -- The joined roads' main road: cobbled, as long as the pass said, by the portal and, when it said so, by the Pig King.
         if joined then
@@ -1445,99 +1474,63 @@ do
                 end
             end
         end
-        if style == "rings" then
-            -- every road a closed one on its own, apart from the others, one of them by the portal
-            local task_size = {}
-            for i, id in pairs(room_of) do
-                local task = main[i] and tostring(id):match("^([^:]*)")
-                if task then task_size[task] = (task_size[task] or 0) + 1 end
+        if style == "local" then
+            -- The game's roads stay, the new ones lie in a few biomes, and there little ground is far from a road. A
+            -- biome under 400 tiles, like the clearing round the portal, counts as part of a neighbour.
+            local held, n_game = 0, 0
+            for i in pairs(was) do
+                n_game = n_game + 1
+                local near = false
+                for dy = -2, 2 do for dx = -2, 2 do near = near or on[i + dy * w + dx] end end
+                if near then held = held + 1 end
             end
-            -- How deep each tile lies in its biome, 1 on the biome's edge. A small biome's tiles are no edge.
-            local big_of, tdepth, queue = {}, {}, {}
-            for i, id in pairs(room_of) do
-                local task = main[i] and tostring(id):match("^([^:]*)")
-                if task and task_size[task] >= 400 then big_of[i] = task end
+            check(held >= 0.95 * n_game, "style local: %d of the %d tiles of the game's roads have a road within 2 tiles", held, n_game)
+            local size, fresh = {}, {}
+            for i in pairs(main) do
+                local task = room_of[i] and tostring(room_of[i]):match("^([^:]*)")
+                if task then size[task] = (size[task] or 0) + 1 end
             end
-            for i, task in pairs(big_of) do
-                for _, j in ipairs({ i - 1, i + 1, i - w, i + w }) do
-                    if not main[j] or (big_of[j] and big_of[j] ~= task) then tdepth[i] = 1 end
-                end
-                if tdepth[i] then queue[#queue + 1] = i end
+            for i in pairs(on) do
+                local near = false
+                for dy = -2, 2 do for dx = -2, 2 do near = near or was[i + dy * w + dx] end end
+                local task = room_of[i] and tostring(room_of[i]):match("^([^:]*)")
+                if not near and task and size[task] >= 400 then fresh[task] = (fresh[task] or 0) + 1 end
             end
-            local at = 1
-            while at <= #queue do
-                local i = queue[at]; at = at + 1
-                for dy = -1, 1 do
-                    for dx = -1, 1 do
+            local said
+            for _, l in ipairs(lines) do said = said or tonumber(l:match("local ones in (%d+) biomes")) end
+            local n = 0
+            local function reach(from)   -- tiles from a road, 8 ways over land
+                local d, q, k = {}, {}, 1
+                for i in pairs(from) do d[i] = 0; q[#q + 1] = i end
+                while k <= #q do
+                    local i = q[k]; k = k + 1
+                    for dy = -1, 1 do for dx = -1, 1 do
                         local j = i + dy * w + dx
-                        if big_of[j] == big_of[i] and tdepth[j] == nil then tdepth[j] = tdepth[i] + 1; queue[#queue + 1] = j end
-                    end
+                        if main[j] and d[j] == nil then d[j] = d[i] + 1; q[#q + 1] = j end
+                    end end
                 end
+                return d
             end
-            check(n_pieces == #roads, "style rings: %d roads in %d pieces", #roads, n_pieces)
-            check(#roads >= 2, "style rings: %d roads, under two the game's roads should stay", #roads)
-            -- no stretch of a loop meets another but its two neighbours
-            local function side(px, py, qx, qy, rx, ry) return (qx - px) * (ry - py) - (qy - py) * (rx - px) end
-            local function between(px, py, qx, qy, rx, ry) return math.min(px, qx) <= rx and rx <= math.max(px, qx) and math.min(py, qy) <= ry and ry <= math.max(py, qy) end
-            for k, r in ipairs(roads) do
-                local xs, ys, n, bad = r[2], r[3], #r[2] - 1, nil
-                for a = 1, n do
-                    for b = a + 2, n do
-                        if not (a == 1 and b == n) and not bad then
-                            local ax, ay, bx, by, cx, cy, dx, dy = xs[a], ys[a], xs[a + 1], ys[a + 1], xs[b], ys[b], xs[b + 1], ys[b + 1]
-                            local d1, d2, d3, d4 = side(cx, cy, dx, dy, ax, ay), side(cx, cy, dx, dy, bx, by), side(ax, ay, bx, by, cx, cy), side(ax, ay, bx, by, dx, dy)
-                            if (d1 * d2 < 0 and d3 * d4 < 0) or (d1 == 0 and between(cx, cy, dx, dy, ax, ay)) or (d2 == 0 and between(cx, cy, dx, dy, bx, by))
-                                or (d3 == 0 and between(ax, ay, bx, by, cx, cy)) or (d4 == 0 and between(ax, ay, bx, by, dx, dy)) then bad = { a, b } end
+            local after_d, before_d = reach(on), reach(was)
+            for task, tiles_new in pairs(fresh) do
+                if tiles_new >= 25 then   -- (fewer: the edge of a biome beside it, or a small one counted with it)
+                    n = n + 1
+                    local all, a, b = 0, 0, 0
+                    for i in pairs(main) do
+                        if room_of[i] and tostring(room_of[i]):match("^([^:]*)") == task then
+                            all = all + 1
+                            if (after_d[i] or 999) <= 10 then a = a + 1 end
+                            if (before_d[i] or 999) <= 10 then b = b + 1 end
                         end
                     end
+                    print(string.format("LOCAL %s: %d tiles, within 10 of a road %d%%, by the game's roads %d%%; %d tiles of new road", task, all, 100 * a / all, 100 * b / all, tiles_new))
+                    check(task ~= "Squeltch", "style local: new roads in the swamp")
+                    check(a >= 0.5 * all, "style local: %d%% of %s lies within 10 tiles of a road", 100 * a / all, task)
                 end
-                check(bad == nil, "style rings: road %d crosses itself, stretches %s", k, bad and (bad[1] .. " and " .. bad[2]) or "")
             end
-            local of, clash = {}, false
-            for k, r in ipairs(roads) do
-                local n = #r[2]
-                check(r[2][1] == r[2][n] and r[3][1] == r[3][n], "style rings: road %d is not closed", k)
-                -- a loop keeps to one biome (the part of a room's name before the first colon); one under 400
-                -- tiles, like the clearing round the portal, counts as part of a neighbour
-                local tasks, kinds = {}, 0
-                samples(r, function(x, y)
-                    local task = room_of[tile(x, y)] and tostring(room_of[tile(x, y)]):match("^([^:]*)")
-                    if task and not tasks[task] and task_size[task] >= 400 then tasks[task] = true; kinds = kinds + 1 end
-                end)
-                check(kinds == 1, "style rings: road %d runs through %d biomes", k, kinds)
-                -- and goes round most of that biome: of its tiles 4 deep or more, half at least lie inside the loop
-                local mine = next(tasks)
-                local deep, held = 0, 0
-                for i, task in pairs(big_of) do
-                    if task == mine and (tdepth[i] or 0) >= 4 then
-                        deep = deep + 1
-                        local x, y = i % w, math.floor(i / w)
-                        local odd, l = false, n - 1
-                        for j = 1, n - 1 do
-                            if (r[3][j] > y) ~= (r[3][l] > y) and x < (r[2][l] - r[2][j]) * (y - r[3][j]) / (r[3][l] - r[3][j]) + r[2][j] then odd = not odd end
-                            l = j
-                        end
-                        if odd then held = held + 1 end
-                    end
-                end
-                check(held >= 0.5 * deep, "style rings: road %d goes round %d of the %d tiles deep in its biome", k, held, deep)
-                samples(r, function(x, y)
-                    local i = tile(x, y)
-                    for dy = -5, 5 do
-                        for dx = -5, 5 do
-                            local o = of[i + dy * w + dx]
-                            if o and o ~= k and not clash then clash = true; check(false, "style rings: roads %d and %d within 5 tiles at %d,%d", o, k, i % w, math.floor(i / w)) end
-                        end
-                    end
-                end)
-                samples(r, function(x, y) of[tile(x, y)] = k end)
-            end
-            check(big >= #roads, "style rings: %d roads, %d loops round %d tiles or more", #roads, big, LOOP_AREA)
-            -- (the pass measures from tile to tile, this from the portal itself: a tile's difference is none)
-            check(not (no_portal_ring and portal_at < PORTAL_NEAR - 1) and not (not no_portal_ring and portal_at > PORTAL_NEAR + 0.75),
-                "style rings: the portal is %.1f tiles from a road, the pass said %s", portal_at, no_portal_ring and "none there" or "nothing")
+            check(said and n <= said and n >= 1, "style local: new roads in %d biomes, the pass said %s", n, tostring(said))
         end
-        check(small == 0, "%d loops of road round 15 to %d tiles of land", small, LOOP_AREA * 0.8)
+        check(small == 0 or style == "local", "%d loops of road round 15 to %d tiles of land", small, LOOP_AREA * 0.8)
         local len, len0 = len_new, len_game
         local stay = 0
         for i in pairs(on) do if was[i] then stay = stay + 1 end end
@@ -1574,18 +1567,6 @@ do
                     end
                 end
                 print(string.format("ENDS %d, that lead nowhere %d", ends, nowhere))
-            elseif style == "rings" then
-                local with, mark = 0, 0
-                for _, r in ipairs(roads) do
-                    local a, b = false, false
-                    samples(r, function(x, y) a = a or near(worms, x, y, 8); b = b or near(places, x, y, 6) end)
-                    with, mark = with + (a and 1 or 0), mark + (b and 1 or 0)
-                end
-                print(string.format("LOOPS %d, with a wormhole %d, with a place %d", #roads, with, mark))
-                for _, l in ipairs(lines) do   -- (the pass counts within 7 tiles; an end by two loops can have gone to an island since)
-                    local n = tonumber(l:match("(%d+) of the %d+ loops of road have a wormhole beside them"))
-                    check(n == nil or with >= n, "the pass said %s loops have a wormhole beside them, %d have", tostring(n), with)
-                end
             end
         end
         -- killer bee hives a road wakes (2.5 tiles), and how many of them the game's own roads woke already

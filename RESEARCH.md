@@ -427,6 +427,14 @@ Tried and dropped: keeping 2 tiles around an off-centre thing of any kind (pig h
 
 Not tested yet: played in game (merms and spiders meeting at the border of their groups, walking the way through), ARM under box64 timing. The checks on the trees' and tentacles' depth are medians and shares, so a single stray is not caught unless it breaks a distance rule. One Uncompromising Mode save has 2 of its 41 reeds in gaps with no free tile for a tentacle within reach, which is why the reed check asks for 95%.
 
+### Merm houses and dens back to chance, a merm city in some worlds (2026-12-28)
+
+Asked for by the owner: "the randomness of the enemies spawner spawn is nice, lets get that thing back with the possibility of a merm "city"". The groups of merm houses and spider dens described above are gone: both stay where the game scattered them. The trees, bushes, tentacles, reeds and ponds keep their zones, off those houses and dens.
+
+- **The city** (`CITY`, option `merm_city`, a third of the worlds by the thousandths of a draw of the seed). All room-placed merm houses go round one middle point in the middle or centre zone, off the way through and the roads, 2.5 tiles or more apart, within 6, then 9, then 13 tiles of it. No tentacle or pond within 3 tiles of a house, no spider den within 5 when that can be had. If no spot takes them all, the houses stay and the log says why.
+- **No houses are added.** 66 saved swamps have 7 houses in the middle, 1 to 17. With fewer than 4 there is no city: 7 of the 40 worlds of the test round.
+- The offline test checks that no den and, without a city, no house moves; with one, that the houses said are all in it, their gaps, how far out they stand and what stands beside them.
+
 ## Roads: `roads.lua`
 
 ### What the game does
@@ -562,6 +570,8 @@ Left from Fable's round, all small: a dead end led on to a place can turn back s
 
 ### Rings, and one of three per world
 
+(The rings are gone since 2026-12-28: see "Sweeps kept, local roads in place of the rings". The 75, 15 and 10 in 100 stay.)
+
 Asked for on 2026-12-23: a world picks one of three kinds of roads, "joined where the road kinda goes everywhere", "a sparse with disconnected self contained rings", and the game's own roads as the odd "chaos" one. The option `roads` is `mix` by default: `ROAD_MIX` in `land.lua` holds the three with their chances (joined 75, rings 15, the game's own 10 in 100; 50, 30 and 20 until 2026-12-27), and the world's seed picks. The pass logs the kind it picked. `ROAD_STYLE` still overrides it.
 
 `rings` (`draw_rings` and `draw_loop` in `roads.lua`). The first build drew circles of 10 to 22 tiles round landmarks. The owner's answer: "the ideia was for the ring to go around the entire biome, not just a part of it, also the ring would kinda not be specifically ring shapped, just a looping road that ends on its beggining." So:
@@ -590,6 +600,27 @@ Tests, 42 saved worlds, 9 option sets, 378 runs: all pass.
 - Planted fault, 42 saves: crossings allowed through the Oasis desert too. The test fails 19 worlds, each for a road in a `Lightning Bluff` room.
 - Local dedicated server, build 768999: one world with `roads = "rings"` (3 closed roads saved, a road by the portal) and one with `roads = "joined"` (23 roads saved, 2 pieces). No Lua error in either, both saved through the list made at plan time, and the offline test passes on both saves.
 - Planted fault, 8 saves, on the first biome loops: loops allowed out of their biome and onto its edge. Caught on all 8.
+
+### Sweeps kept, local roads in place of the rings (2026-12-28)
+
+The owner on the first maps with every kind of road side by side: the rings are "effectivelly a worse version of fhe game's own road", joined "has disconected road pieces", and "the roads like the swamp one or the portal to CK one... thosr are some handy roads".
+
+- **What had gone wrong in joined.** `straighten` took any run of road 2.4 times longer than the line between its ends for a zigzag. A road that sweeps round through a whole biome is one by that measure, and was replaced by the short way across: the loops through the swamp, the Quarry and round the Pig King went that way. Now a run that goes round 90 tiles of land or more (`BEND_LAND`) stays.
+- **The Oasis desert** was never crossed, which left about half of the worlds with two networks. It is now crossed last, only to join pieces nothing else can, 9 tiles off the lake and 6 off the Antlion.
+- **Local roads** (`local_net`, `local_roads`) take the place of the rings and their 15 in 100. A ring joined nothing and threw the game's roads away. The local roads keep all of the game's and make 3 to 5 biomes easy to get around: the spawn portal's first, then those with the most ground more than 6 tiles from any road, never the swamp. In such a biome a road goes to each place and way in, then to the ground farthest from a road until none is 17 walking tiles off, then loose ends are joined to a road near by when the way round is three times longer. Tried at 14 tiles first: too many short branches.
+- **Tried and dropped:** a rule that lets a road's loose end lead to the shore nearest to Crab King, Pearl's island or Moon Quay. On 14 worlds it changed no road.
+- **A fault only the real server showed.** The game gives a mod's files no `next`, so the first build of the local roads failed there and kept the game's roads, while the offline test passed. The test now runs the files with only what the game hands a mod.
+
+40 saved worlds (28 modded, 12 as the game made them), offline, every run passes:
+
+| | Joined | Local roads |
+|---|---|---|
+| Length, against the game's roads | 93% | 134% |
+| Tiles of the game's roads kept | 72% | 93% |
+| Worlds with one network | 39 of 40 | |
+| Ground of the chosen biomes within 10 walking tiles of a road | | 89% (the game's roads: 57%) |
+
+Options off (`roads` and `swamp_zones`): 10 of 10 worlds come out the same as before the change. Local dedicated server, build 768999: three finished worlds with joined roads, all one network, one of them with a merm city of 11 houses, and one with local roads in 5 biomes, each with a wormhole beside its roads. No Lua error.
 
 ## Killer bees to one side: `land.lua`
 

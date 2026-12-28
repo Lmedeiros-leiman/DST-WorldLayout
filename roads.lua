@@ -26,8 +26,8 @@ ROADS = {}
 ROADS.STYLES = {
     vanilla = {},
     joined = { tidy = true, mend = true, join = true, cross = true, ends = true, lead = true, clear = true, main = true },
-    -- none of the game's roads: a few closed loops that touch nothing, each along the edge of one biome
-    rings = { shape = "rings", clear = true },
+    -- the game's roads, and a few biomes with roads of their own to every part of them
+    ["local"] = { shape = "local", mend = true, clear = true },
 }
 
 local LOOP_AREA = 200      -- tiles: a loop round less land than this is cut
@@ -35,6 +35,7 @@ local LOOP_THIN = 2.5      -- and one with less land than this per tile of its r
 local LOOP_LONG = 170       -- tiles: no loop round so little land is looked for beyond this length
 local BEND_RATIO = 2.4     -- a run of road this many times longer than the straight line between its ends is a zigzag
 local BEND_SPAN = 6        -- stretches in such a run, at most
+local BEND_LAND = 90       -- unless it goes round this many tiles of land: a sweep through a biome is a way round it
 local BEND_MIN = 5         -- tiles between its two ends, at least
 local STUB = 10            -- tiles: a side road that ends nowhere sooner than this is dropped
 local STEP = 13            -- tiles between two points of a new road, at most (the game's are 6 to 15 apart)
@@ -50,15 +51,16 @@ local STAY_NEAR = { "pigking", "dragonfly_spawner" }   -- the game leads a road 
 local MOVES = 12           -- tiles tried for a point of a road that stands on something
 local TOUCH = 2            -- tiles
 local HAIRPIN = 0.6        -- cosine: two stretches that meet at less than about 53 degrees double back
-local RING_LONG = 2.6      -- a leg of the ring may be this many times the straight line
-local RINGS_IN = 4         -- tiles from a biome's edge to the road that loops round it
-local RINGS_STEP = 8       -- tiles between two points such a loop is drawn through, about
-local RINGS_MOST = { 4, 7 }   -- loops in a world, at most: between these
-local RINGS_GAP = 6        -- tiles between two of them, at least
-local RINGS_LAND = 240     -- tiles of land inside one, at least
-local RINGS_SHARE = 0.6    -- of a biome's land that deep the loop goes round, at least: else it would leave out a whole arm
-local RINGS_SMALL = 400    -- tiles: a biome under this counts as part of its biggest neighbour
-local RINGS_BEND = 45      -- tiles the portal, or a biome's landmark, may be from the biome's loop for the loop to bend in to it
+local LOCAL_MOST = { 3, 5 }   -- biomes with local roads in a world: between these
+local LOCAL_SMALL = 400    -- tiles: a biome under this counts as part of its biggest neighbour
+local LOCAL_GATE = 3       -- tiles: a narrower way into a biome gets no road
+local LOCAL_NEAR = 6       -- tiles: a place or a way in this near a road has one
+local LOCAL_FAR = 17       -- walking tiles: ground this far from a road gets one,
+local LOCAL_LEADS = 12     -- so many times at most
+local LOCAL_CUT = 26       -- tiles: a loose end is joined to a road within this
+local LOCAL_GAIN = 3       -- when the way between the two along the roads is this many times longer,
+local LOCAL_MEET = 4       -- a new road starts from a point where fewer than this many meet
+local LOCAL_CUTS = 3       -- so often at most in one biome
 local AREA_NEAR = 8        -- tiles from a road to the nearest wormhole of an area
 local WORM_KEEP = 3        -- tiles around a wormhole a new road keeps off (the wormhole rule asks for 2)
 local JOIN_ELSEWHERE = 14  -- tiles longer a way may be to start from a road's loose end and not from its middle
@@ -71,9 +73,11 @@ local PLACE_REACH = 25     -- one without goes on to such a place no road comes 
 local PLACE_TRIES = 20     -- tiles beside such places tried for a way that can be drawn
 local PLACE_STUB = 20      -- and goes, back to the last junction, when there is none and it is shorter than this
 local MARGIN = 2           -- tiles kept off ground that was closed to the leads (the rearranged swamp)
--- Tasks whose road-free rooms no road ever enters. The other road-free rooms (the bee and goose blockers, the
--- Moon Stone's room) may be crossed by a road that joins two pieces nothing else can join.
-local NEVER_CROSS = { ["Lightning Bluff"] = true }
+-- Road-free rooms (the bee and goose blockers, the Moon Stone's room) may be crossed by a road that joins two pieces
+-- nothing else can join. The Oasis desert comes last: only where the land beyond it can be had no other way, and then
+-- the road keeps this many tiles off the lake and the Antlion.
+local DESERT = "Lightning Bluff"
+local DESERT_KEEP = { oasislake = 9, antlion_spawner = 6 }
 -- The rooms of Uncompromising Mode's Hooded Forest, a whole biome that mod keeps roads out of. That holds where the
 -- forest is an edge of the land, and there no road crosses its road-free rooms either. Where it lies between two
 -- parts of the land (m.through, told by land.lua) the mod's roads take it as any ground: else the land beyond it
@@ -135,7 +139,7 @@ local function over(m, new, x1, y1, x2, y2)
     local why
     along(x1, y1, x2, y2, FINE, function(x, y)
         local i = y * m.w + x
-        if new and m.poison[i] and not m.was_road[i] and (m.never[i] or not (m.crossed and m.crossed[i])) then why = "ground the game keeps roads out of"
+        if new and m.poison[i] and not m.was_road[i] and ((m.never[i] and m.never[i] ~= "desert") or not (m.crossed and m.crossed[i])) then why = "ground the game keeps roads out of"
         elseif new and m.things[i] and #m.things[i] > 0 and not m.was_road[i] then why = "something that stays"
         elseif not m.pass[i] and not m.was_road[i] then why = "ground off the mainland" end
         return why == nil
@@ -447,11 +451,11 @@ local function ground(m, entities, root, clutter, rng)
         -- (with the killer bees gathered in a corner, told by land.lua, the rest of their biome is any ground)
         if shut and not (open and m.through) and tostring(id):match("^([^:]*)") ~= (m.bee_task or 0) then
             -- (an edge forest is not crossed either: a road-free room of it is road-free for good)
-            local never = NEVER_CROSS[tostring(id):match("^([^:]*)")] or open
+            local never = open or (tostring(id):match("^([^:]*)") == DESERT and "desert")
             local xs, ys = G.WorldSim:GetPointsForSite(id)
             for k = 1, type(xs) == "table" and #xs or 0 do
                 local i = floor(ys[k]) * w + floor(xs[k])
-                poison[i], hard[i] = true, hard[i] or never
+                poison[i], hard[i] = true, hard[i] or never or nil
             end
             local px, py = G.WorldSim:GetSitePolygon(id)
             local x0, x1, y0, y1 = huge, -huge, huge, -huge
@@ -463,7 +467,7 @@ local function ground(m, entities, root, clutter, rng)
                 for x = max(0, floor(x0)), min(w - 1, math.ceil(x1)) do
                     local i = y * w + x
                     if m.pass[i] and not (m.listed and m.listed[i]) and not poison[i] and (inside(x, y) or inside(x - 0.4, y)
-                        or inside(x + 0.4, y) or inside(x, y - 0.4) or inside(x, y + 0.4)) then poison[i], hard[i] = true, never end
+                        or inside(x + 0.4, y) or inside(x, y - 0.4) or inside(x, y + 0.4)) then poison[i], hard[i] = true, never or nil end
                 end
             end
         end
@@ -517,14 +521,24 @@ local function ground(m, entities, root, clutter, rng)
     local gw = floor(w / PATCH) + 2
     local lattice = {}
     for k = 0, gw * (floor(h / PATCH) + 2) do lattice[k] = rng() end
-    local step, cross_step = {}, {}
+    local oasis = {}   -- what the road through the desert keeps off
+    for prefab, r in pairs(DESERT_KEEP) do
+        for _, i in ipairs(m.at[prefab] or {}) do
+            for dy = -r, r do
+                for dx = -r, r do
+                    if dx * dx + dy * dy <= r * r then oasis[i + dy * w + dx] = true end
+                end
+            end
+        end
+    end
+    local step, cross_step, desert_step = {}, {}, {}
     for y = 1, h - 2 do
         local gy = y / PATCH
         local y0 = floor(gy)
         local fy = gy - y0
         for x = 1, w - 2 do
             local i = y * w + x
-            if m.pass[i] and things[i] == nil and not hard[i] then
+            if m.pass[i] and things[i] == nil and (not hard[i] or (hard[i] == "desert" and not oasis[i])) then
                 local gx = x / PATCH
                 local x0 = floor(gx)
                 local fx = gx - x0
@@ -538,11 +552,11 @@ local function ground(m, entities, root, clutter, rng)
                 if sting[i] then c = c + HIVE_COST end
                 if things[i - 1] or things[i + 1] or things[i - w] or things[i + w] then c = c + 4 end
                 -- ground the game keeps roads out of is closed, and dear to the one road that may cross it
-                if poison[i] then cross_step[i] = c * 2 else step[i] = c end
+                if hard[i] then desert_step[i] = c * 2 elseif poison[i] then cross_step[i] = c * 2 else step[i] = c end
             end
         end
     end
-    m.step, m.things, m.poison, m.cross_step, m.never, m.hives = step, things, poison, cross_step, hard, hives
+    m.step, m.things, m.poison, m.cross_step, m.desert_step, m.never, m.hives = step, things, poison, cross_step, desert_step, hard, hives
 end
 
 -- A plant or loose thing the road may take away: of the common kinds, a room's own and not a set
@@ -834,6 +848,27 @@ local function cut_loops(g)
     return cut
 end
 
+-- the land between a run of points and the straight line from its first to its last: the biggest patch on one side
+local function swept(g, pts)
+    local a, b = g.V[pts[1]], g.V[pts[#pts]]
+    local lx, ly = b.x - a.x, b.y - a.y
+    local long = max(sqrt(lx * lx + ly * ly), 1e-6)
+    local most, patch, u0, h0 = 0, 0, 0, 0
+    for k = 2, #pts do
+        local p = g.V[pts[k]]
+        local u, h = ((p.x - a.x) * lx + (p.y - a.y) * ly) / long, ((p.y - a.y) * lx - (p.x - a.x) * ly) / long
+        if h0 * h < 0 then   -- across the line: one patch ends there
+            local c = u0 + (u - u0) * h0 / (h0 - h)
+            most = max(most, abs(patch + h0 * (c - u0) / 2))
+            patch, u0, h0 = 0, c, 0
+        end
+        patch = patch + (h0 + h) / 2 * (u - u0)
+        if h == 0 then most, patch = max(most, abs(patch)), 0 end
+        u0, h0 = u, h
+    end
+    return max(most, abs(patch))
+end
+
 -- replaces the worst zigzags with a shorter way
 local function straighten(m, g)
     local done, tried = 0, {}
@@ -851,7 +886,7 @@ local function straighten(m, g)
                     pts[#pts + 1] = c
                     local d = dist(g, v, c)
                     local ratio = len / max(d, 1e-6)
-                    if #es >= 2 and c ~= v and d >= BEND_MIN and ratio >= BEND_RATIO and (br == nil or ratio > br)
+                    if #es >= 2 and c ~= v and d >= BEND_MIN and ratio >= BEND_RATIO and (br == nil or ratio > br) and swept(g, pts) < BEND_LAND
                         and not tried[v .. ":" .. c] and edge_between(g, v, c) == nil then
                         best, br = { v, c, {}, len, s.weight }, ratio
                         for k, o in ipairs(es) do best[3][k] = o end
@@ -1540,197 +1575,13 @@ local function mark_goals(m, marks, i)
     return out
 end
 
--- how many of the tiles (a list) lie inside a closed road
-local function inside(ring, tiles, w)
-    local xs, ys = {}, {}
-    local v, from = 1, nil
-    repeat
-        local e = ring.V[v].e[1] ~= from and ring.V[v].e[1] or ring.V[v].e[2]
-        xs[#xs + 1], ys[#ys + 1] = ring.V[v].x, ring.V[v].y
-        v, from = other(e, v), e
-    until v == 1
-    local n = 0
-    for _, i in ipairs(tiles) do
-        local x, y = i % w, floor(i / w)
-        local odd, l = false, #xs
-        for k = 1, #xs do
-            if (ys[k] > y) ~= (ys[l] > y) and x < (xs[l] - xs[k]) * (y - ys[k]) / (ys[l] - ys[k]) + xs[k] then odd = not odd end
-            l = k
-        end
-        if odd then n = n + 1 end
-    end
-    return n
-end
-
--- two straight stretches cross or touch
-local function meet(ax, ay, bx, by, cx, cy, dx, dy)
-    local function side(px, py, qx, qy, rx, ry) return (qx - px) * (ry - py) - (qy - py) * (rx - px) end
-    local function on(px, py, qx, qy, rx, ry) return min(px, qx) <= rx and rx <= max(px, qx) and min(py, qy) <= ry and ry <= max(py, qy) end
-    local d1, d2 = side(cx, cy, dx, dy, ax, ay), side(cx, cy, dx, dy, bx, by)
-    local d3, d4 = side(ax, ay, bx, by, cx, cy), side(ax, ay, bx, by, dx, dy)
-    if d1 * d2 < 0 and d3 * d4 < 0 then return true end
-    return (d1 == 0 and on(cx, cy, dx, dy, ax, ay)) or (d2 == 0 and on(cx, cy, dx, dy, bx, by))
-        or (d3 == 0 and on(ax, ay, bx, by, cx, cy)) or (d4 == 0 and on(ax, ay, bx, by, dx, dy))
-end
-
--- The outline of a set of tiles in one piece, in order round it (Moore's neighbour tracing), or nil.
 local OX, OY = { 1, 1, 0, -1, -1, -1, 0, 1 }, { 0, 1, 1, 1, 0, -1, -1, -1 }
-local function outline(set, w, start)
-    local out = { start }
-    local cur, from = start, 4   -- start is the first tile of the first row: nothing before it
-    for _ = 1, 20000 do
-        local found
-        for n = 1, 8 do
-            local k = (from + n) % 8
-            if set[cur + OY[k + 1] * w + OX[k + 1]] then found = k; break end
-        end
-        if found == nil then return nil end
-        cur = cur + OY[found + 1] * w + OX[found + 1]
-        from = (found % 2 == 0) and (found + 6) % 8 or (found + 5) % 8
-        if cur == start then return out end
-        out[#out + 1] = cur
-    end
-end
 
--- A closed road along the edge of one biome, RINGS_IN tiles inside it. core: the tiles of the biome that deep,
--- without its thin arms. mine: all its tiles. turn: where along the outline the first point goes. Or nil.
--- past: a tile the loop bends in to (beside the spawn portal), or nil.
-local function draw_loop(m, core, mine, depth, open, shut, turn, past)
-    local w = m.w
-    local start
-    for i in pairs(core) do
-        if start == nil or i < start then start = i end
-    end
-    local line = start and outline(core, w, start)
-    if line == nil or #line < 40 then return nil end
-    -- the road keeps to its biome and off the other loops
-    local off = G.setmetatable({}, { __index = function(_, i) return not mine[i] or shut[i] or false end })
-    local g = { V = {}, E = {}, w = m.w, h = m.h }
-    local n = max(6, floor(#line / RINGS_STEP + 0.5))
-    -- where the outline comes nearest to the tile to bend in to, and how far that is
-    local bend, far
-    if past ~= nil and mine[past] and open[past] and not shut[past] then
-        for k, at in ipairs(line) do
-            local d = sqrt((at % w - past % w) ^ 2 + (floor(at / w) - floor(past / w)) ^ 2)
-            if far == nil or d < far then bend, far = k, d end
-        end
-        if far < 2 or far > RINGS_BEND then bend = nil end   -- (the tile is 3 to 5 off what the loop is to pass)
-    end
-    local pts, found = {}, 0
-    for k = 0, n - 1 do
-        local at_k = (floor(turn + k * #line / n)) % #line + 1
-        local at = line[at_k]
-        local x, y = at % w, floor(at / w)
-        local best, bd
-        for dy = -3, 3 do
-            for dx = -3, 3 do
-                local i = (y + dy) * w + x + dx
-                local d = dx * dx + dy * dy
-                if open[i] and mine[i] and not shut[i] and (depth[i] or 0) >= 3 and (bd == nil or d < bd) then best, bd = i, d end
-            end
-        end
-        if best ~= nil then found = found + 1 end
-        -- the points beside the bend give way to it, so the loop comes in and goes out at a wide angle
-        local arc = bend and min((at_k - bend) % #line, (bend - at_k) % #line)
-        if best ~= nil and not (arc and arc < max(RINGS_STEP, far * 0.75)) then pts[#pts + 1] = { at_k, best } end
-    end
-    if found < max(5, n * 0.7) then return nil end
-    if bend then
-        pts[#pts + 1] = { bend, past }
-        table.sort(pts, function(a, b) return a[1] < b[1] end)
-    end
-    local bend_at
-    for k, p in ipairs(pts) do
-        pts[k] = vertex(g, p[2] % w, floor(p[2] / w))
-        if bend and p[2] == past then bend_at = pts[k] end
-    end
-    if #pts < 5 then return nil end
-    -- from point to point; one that can't be reached is left out, two in a row are not
-    local first, last, k = pts[1], pts[1], 2
-    while k <= #pts + 1 do
-        local laid
-        for skip = 0, 1 do
-            local to = k + skip <= #pts and pts[k + skip] or first
-            local d = dist(g, last, to)
-            local way = d >= 3 and detour(m, g, last, to, raster(m, g), max(d, RINGS_STEP) * RING_LONG, off, 6)
-            if way then
-                lay(g, last, to, way, 3)
-                last, k, laid = to, k + skip + 1, true
-                break
-            end
-            if to == first then break end
-        end
-        if not laid then return nil end
-        if last == first then break end
-    end
-    if last ~= first then return nil end
-    if bend_at ~= nil and #g.V[bend_at].e == 0 then return nil end   -- the bend was the point left out
-    live(g)
-    for _, p in ipairs(g.V) do
-        if #p.e ~= 0 and #p.e ~= 2 then return nil end
-    end
-    -- no stretch may meet another but the two it goes on into
-    for a = 1, #g.E do
-        local e = g.E[a]
-        local p, q = g.V[e.a], g.V[e.b]
-        for b = a + 1, #g.E do
-            local f = g.E[b]
-            if e.a ~= f.a and e.a ~= f.b and e.b ~= f.a and e.b ~= f.b then
-                local r, t = g.V[f.a], g.V[f.b]
-                if meet(p.x, p.y, q.x, q.y, r.x, r.y, t.x, t.y) then return nil end
-            end
-        end
-    end
-    -- Nor may the road shut a small part of the land inside it off from the rest: a bend to the portal that
-    -- goes out and comes back side by side does. Counted on every tile the road touches, in their box with a
-    -- rim of one tile: the land outside is what a walk from the rim gets to, the rest lies inside.
-    local on = {}
-    for _, e in ipairs(g.E) do
-        local p, q = g.V[e.a], g.V[e.b]
-        along(p.x, p.y, q.x, q.y, FINE, function(x, y) on[y * w + x] = true end)
-    end
-    local x0, x1, y0, y1 = huge, -1, huge, -1
-    for i in pairs(on) do
-        local x, y = i % w, floor(i / w)
-        x0, x1, y0, y1 = min(x0, x), max(x1, x), min(y0, y), max(y1, y)
-    end
-    local bw, bh = x1 - x0 + 3, y1 - y0 + 3
-    local function road(j)
-        local x, y = x0 - 1 + j % bw, y0 - 1 + floor(j / bw)
-        return x >= 0 and x < w and on[y * w + x] == true
-    end
-    local seen = {}
-    local function flood(from)
-        local q, k = { from }, 1
-        seen[from] = true
-        while k <= #q do
-            local j = q[k]; k = k + 1
-            local x = j % bw
-            for _, o in ipairs({ x > 0 and j - 1, x < bw - 1 and j + 1, j - bw, j + bw }) do
-                if o and o >= 0 and o < bw * bh and not seen[o] and not road(o) then seen[o] = true; q[#q + 1] = o end
-            end
-        end
-        return #q
-    end
-    flood(0)
-    for j = 0, bw * bh - 1 do
-        if not seen[j] and not road(j) then
-            local n = flood(j)
-            if n >= 15 and n < LOOP_AREA then return nil end   -- under 15: a gap where the road runs beside itself
-        end
-    end
-    return g, bend ~= nil
-end
-
--- A few closed roads, each on its own and each round one biome: the spawn portal's first (its loop bends in to
--- past, the tile beside the portal), then the biggest biomes there are, by their tiles; never the swamp. Returns the network and how many, or nil when there is room for one loop or none.
-local function draw_rings(m, open, portal, past, rng)
+-- The biomes the local roads may take: their tiles, in the order of their first one. A small one (the clearing round
+-- the spawn portal is a biome of its own, of about 100 tiles) counts as part of the neighbour it shares the longest
+-- edge with. Ground the game keeps roads out of is no part of any.
+local function local_biomes(m)
     local w, N = m.w, m.N
-    local MARSH = G.WORLD_TILES.MARSH
-    -- A biome here is one of the game's, but a small one (the clearing round the spawn portal is its own, of about
-    -- 100 tiles) counts as part of the neighbour it shares the longest edge with. The rooms the game keeps roads
-    -- out of are no part of it: the loop of a biome with such a room goes round the rest. They do count for its
-    -- size: a goose breeding ground with one such room is no small biome, and no neighbour's loop goes into it.
     local biome, size, edge, low = {}, {}, {}, {}
     for i = 0, N - 1 do
         local b = m.pass[i] and m.biome[i]
@@ -1741,10 +1592,10 @@ local function draw_rings(m, open, portal, past, rng)
     end
     for i = 0, N - 1 do
         local b = biome[i]
-        if b and size[b] < RINGS_SMALL then
+        if b and size[b] < LOCAL_SMALL then
             for _, j in ipairs({ i - 1, i + 1, i - w, i + w }) do
                 local o = biome[j]
-                if o and o ~= b and size[o] >= RINGS_SMALL then
+                if o and o ~= b and size[o] >= LOCAL_SMALL then
                     edge[b] = edge[b] or {}
                     edge[b][o] = (edge[b][o] or 0) + 1
                 end
@@ -1758,148 +1609,225 @@ local function draw_rings(m, open, portal, past, rng)
             if into[b] == nil or n > list[into[b]] or (n == list[into[b]] and low[o] < low[into[b]]) then into[b] = o end
         end
     end
-    for i, b in pairs(biome) do
-        if into[b] then biome[i] = into[b] end
-    end
-    -- how deep in its biome each tile is: 1 on its edge
-    local depth, q = {}, {}
-    for i = 0, N - 1 do
-        if m.pass[i] and biome[i] ~= nil then
-            local b = biome[i]
-            if biome[i - 1] ~= b or biome[i + 1] ~= b or biome[i - w] ~= b or biome[i + w] ~= b then depth[i] = 1; q[#q + 1] = i end
-        end
-    end
-    local k = 1
-    while k <= #q do
-        local i = q[k]; k = k + 1
-        for n = 1, 8 do
-            local j = i + OY[n] * w + OX[n]
-            if depth[j] == nil and m.pass[j] and biome[j] ~= nil then depth[j] = depth[i] + 1; q[#q + 1] = j end
-        end
-    end
-    -- per biome: its tiles, and its core, the biggest piece of what lies deeper than the road, widened back to the road
     local all, order = {}, {}
     for i = 0, N - 1 do
-        local b = m.pass[i] and biome[i]
+        local b = biome[i] and (into[biome[i]] or biome[i])
         if b then
-            -- in the order of their first tile: the numbers the biomes have come from the order the game lists rooms in
-            if all[b] == nil then all[b] = { mine = {}, n = 0, key = b, marsh = 0, deep = {} }; order[#order + 1] = all[b] end
+            if all[b] == nil then all[b] = { mine = {}, tiles = {}, marsh = 0 }; order[#order + 1] = all[b] end
             local t = all[b]
-            t.mine[i], t.n = true, t.n + 1
-            if m.tile[i] == MARSH then t.marsh = t.marsh + 1 end
-            if (depth[i] or 0) >= RINGS_IN then t.deep[#t.deep + 1] = i end
+            t.mine[i] = true
+            t.tiles[#t.tiles + 1] = i
+            if m.tile[i] == G.WORLD_TILES.MARSH then t.marsh = t.marsh + 1 end
         end
     end
-    for _, t in ipairs(order) do
-        local seen, best = {}, nil
-        for i = 0, N - 1 do
-            if t.mine[i] and not seen[i] and depth[i] >= RINGS_IN + 2 then
-                local piece, at = { i }, 1
-                seen[i] = true
-                while at <= #piece do
-                    local c = piece[at]; at = at + 1
-                    for _, j in ipairs({ c - 1, c + 1, c - w, c + w }) do
-                        if t.mine[j] and not seen[j] and depth[j] >= RINGS_IN + 2 then seen[j] = true; piece[#piece + 1] = j end
-                    end
-                end
-                if best == nil or #piece > #best then best = piece end
-            end
+    return order
+end
+
+-- Makes biome t easy to get around: from the roads the game has in it, roads to every place in it and every way into
+-- it, then to whatever ground is still far from a road, then a short cut where two loose ends are near each other
+-- but far along the roads. All of them stay inside the biome.
+local function local_roads(m, g, t, portal)
+    local w = m.w
+    local mine = t.mine
+    local off = G.setmetatable({}, { __index = function(_, i) return not mine[i] end })
+    local function tile_at(v) return floor(g.V[v].y + 0.5) * w + floor(g.V[v].x + 0.5) end
+    local function open_near(i, lo, hi)   -- the open tile of the biome beside i that a road gets to most cheaply
+        local at
+        for _, s in ipairs(ring(m, i, lo, hi, 0, {})) do
+            if mine[s[1]] and (at == nil or m.step[s[1]] < m.step[at]) then at = s[1] end
         end
-        if best ~= nil then
-            t.core = {}
-            local held = 0
-            for _, c in ipairs(best) do
+        return at
+    end
+    -- where the roads must go: beside the places in the biome, and inside each way to another one
+    local goals, whose = {}, {}   -- whose: the places such a tile is beside
+    local function goal(i, lo, hi)
+        local at = open_near(i, lo, hi)
+        if at == nil then return end
+        if whose[at] == nil then goals[#goals + 1] = at; whose[at] = {} end
+        table.insert(whose[at], i)
+    end
+    for _, i in ipairs(m.places) do
+        if mine[i] then goal(i, 3, 5) end
+    end
+    local gate, seen = {}, {}
+    for _, i in ipairs(t.tiles) do
+        for _, j in ipairs({ i - 1, i + 1, i - w, i + w }) do
+            if m.pass[j] and not mine[j] and not m.poison[j] then gate[i] = true end
+        end
+    end
+    for _, i in ipairs(t.tiles) do
+        if gate[i] and not seen[i] then   -- tiles of a way in, within 2 of each other
+            local list, k = { i }, 1
+            seen[i] = true
+            while k <= #list do
+                local c = list[k]; k = k + 1
                 for dy = -2, 2 do
                     for dx = -2, 2 do
                         local j = c + dy * w + dx
-                        if t.mine[j] and depth[j] >= RINGS_IN and not t.core[j] then t.core[j] = true; held = held + 1 end
+                        if gate[j] and not seen[j] then seen[j] = true; list[#list + 1] = j end
                     end
                 end
             end
-            -- a loop round less than most of the biome would leave a whole arm of it out
-            if held < RINGS_LAND or held < #t.deep * RINGS_SHARE then t.core = nil end
+            if #list >= LOCAL_GATE then
+                table.sort(list)
+                goal(list[floor(#list / 2) + 1], 0, 4)
+            end
         end
     end
 
-    local g = { V = {}, E = {}, w = m.w, h = m.h }
-    local shut, rings = {}, {}
-    local most = RINGS_MOST[1] + floor(rng() * (RINGS_MOST[2] - RINGS_MOST[1] + 1))
-    -- The swamp gets no loop: its zones are laid out from its edge inwards (land.lua), and a road along the edge
-    -- would take the ground its merm houses and spider dens go on.
-    for _, t in ipairs(order) do
-        if t.marsh >= t.n / 2 then t.core = nil end
-    end
-    local home = portal and biome[portal]
-    -- the tile a biome's loop bends in to: beside the first landmark of m.bends that stands in the biome
-    local function landmark(t)
-        for _, kinds in ipairs(m.bends) do
-            for _, prefab in ipairs(kinds) do
-                for _, i in ipairs(m.at[prefab] or {}) do
-                    local at
-                    local b = m.biome[i]
-                    for _, s in ipairs((into[b] or b) == t.key and ring(m, i, 3, 5, 0, {}) or {}) do
-                        if t.mine[s[1]] and (at == nil or m.step[s[1]] < m.step[at]) then at = s[1] end
-                    end
-                    if at ~= nil then return at, prefab end
-                end
-            end
+    local length, failed = 0, {}
+    local function points()   -- of the network, in this biome
+        local out = {}
+        for v, p in ipairs(g.V) do
+            if #p.e > 0 and mine[tile_at(v)] then out[#out + 1] = v end
         end
+        return out
     end
-    local bends = {}
-    while #rings < most do
-        local pick, pn
-        for _, t in ipairs(order) do
-            if t.core ~= nil and not t.tried then
-                local n = t.key == home and huge or t.n
-                if pn == nil or n > pn then pick, pn = t, n end
-            end
+    -- a road from the network to tile i; true when there is one
+    local function lead(i)
+        local on = raster(m, g)
+        local sources = {}
+        for _, v in ipairs(points()) do
+            if #g.V[v].e < LOCAL_MEET then sources[#sources + 1] = { tile_at(v), v, 0 } end
+        end
+        local d, label, from = spread(m, sources, on, off)
+        if d[i] == nil or from[i] == nil then return false end
+        local way, j = {}, i
+        while j ~= nil do table.insert(way, 1, j); j = from[j] end
+        local v = label[i]
+        local pts = points_along(m, way, g.V[v].x, g.V[v].y, i % w, floor(i / w), off, on)
+        if pts == nil then return false end
+        length = length + lay(g, v, vertex(g, i % w, floor(i / w)), pts, 3)
+        return true
+    end
+    -- no road of the game in it: the first one runs between the two goals (or ends of the land) farthest apart
+    if #points() == 0 then
+        local a = goals[1]
+        for _, i in ipairs(a and {} or t.tiles) do
+            if m.step[i] then a = i; break end
+        end
+        if a == nil then return nil end
+        local d, _, from = spread(m, { { a, 1, 0 } }, {}, off)
+        local b
+        for _, i in ipairs(#goals > 1 and goals or t.tiles) do
+            if d[i] and i ~= a and (b == nil or d[i] > d[b]) then b = i end
+        end
+        if b == nil then return nil end
+        local way, j = {}, b
+        while j ~= nil do table.insert(way, 1, j); j = from[j] end
+        local pts = points_along(m, way, a % w, floor(a / w), b % w, floor(b / w), off, {})
+        if pts == nil then return nil end
+        length = lay(g, vertex(g, a % w, floor(a / w)), vertex(g, b % w, floor(b / w)), pts, 3)
+    end
+    -- the spawn portal, then the goals, the nearest first; one a road already passes needs none
+    if portal and mine[portal] and road_near(raster(m, g), w, portal, PORTAL_NEAR) == huge then
+        local at = open_near(portal, 3, 5)
+        if at ~= nil then lead(at) end
+    end
+    local todo = {}
+    for _, i in ipairs(goals) do todo[i] = true end
+    while G.next(todo) do
+        local on = raster(m, g)
+        local pick, pd
+        for i in pairs(todo) do
+            local d = 0
+            for _, p in ipairs(whose[i]) do d = max(d, road_near(on, w, p, 40)) end
+            if d <= LOCAL_NEAR then todo[i] = nil
+            elseif pd == nil or d < pd or (d == pd and i < pick) then pick, pd = i, d end
         end
         if pick == nil then break end
-        pick.tried = true
-        -- Three starting places along the outline; first with the bend to the portal or the biome's landmark, then
-        -- without. The finished loop has to go round most of the biome too: its points cut the outline's corners.
-        local ring, bent
-        local to, what = past, nil
-        if pick.key ~= home then to, what = landmark(pick) end
-        for try = to ~= nil and 0 or 3, 5 do
-            ring, bent = draw_loop(m, pick.core, pick.mine, depth, open, shut, (try % 3) * RINGS_STEP / 3, try < 3 and to or nil)
-            if ring ~= nil then
-                local held = inside(ring, pick.deep, w)
-                if held < RINGS_LAND or held < #pick.deep * RINGS_SHARE then ring = nil end
-            end
-            if ring ~= nil then break end
+        lead(pick)
+        todo[pick] = nil
+    end
+    -- the ground farthest from a road, until none is LOCAL_FAR walking tiles off
+    for _ = 1, LOCAL_LEADS do
+        local on = raster(m, g)
+        local d, q, k = {}, {}, 1
+        for i in pairs(on) do
+            if mine[i] then d[i] = 0; q[#q + 1] = i end
         end
-        if ring ~= nil then
-            local at = {}
-            for _, p in ipairs(ring.V) do at[#at + 1] = vertex(g, p.x, p.y) end
-            for _, e in ipairs(ring.E) do connect(g, at[e.a], at[e.b], 3, true) end
-            for i in pairs(raster(m, ring)) do
-                for dy = -RINGS_GAP, RINGS_GAP do
-                    for dx = -RINGS_GAP, RINGS_GAP do shut[i + dy * w + dx] = true end
-                end
+        table.sort(q)
+        while k <= #q do
+            local i = q[k]; k = k + 1
+            for n = 1, 8 do
+                local j = i + OY[n] * w + OX[n]
+                if mine[j] and d[j] == nil then d[j] = d[i] + 1; q[#q + 1] = j end
             end
-            rings[#rings + 1] = pick
-            if bent and what ~= nil then bends[#bends + 1] = what end
+        end
+        local pick
+        for _, i in ipairs(t.tiles) do
+            -- (a tile with land of the biome round it: the road stops short of the coast)
+            if d[i] and d[i] >= LOCAL_FAR and m.step[i] and m.coast[i] > 4 and not failed[i] and (pick == nil or d[i] > d[pick]) then pick = i end
+        end
+        if pick == nil then break end
+        if not lead(pick) then
+            for dy = -4, 4 do
+                for dx = -4, 4 do failed[pick + dy * w + dx] = true end
+            end
         end
     end
-    if #rings < 2 then return nil end
-    live(g)
-    return g, #rings, bends
+    -- short cuts between loose ends and the roads
+    local cuts = 0
+    for _, v in ipairs(points()) do
+        if cuts < LOCAL_CUTS and #g.V[v].e == 1 then
+            local on = raster(m, g)
+            local best, bd
+            for _, o in ipairs(points()) do
+                local d = o ~= v and dist(g, v, o) or huge
+                if d >= 8 and d <= LOCAL_CUT and #g.V[o].e < LOCAL_MEET and (bd == nil or d < bd) and road_way(g, v, o, nil, d * LOCAL_GAIN) == nil then best, bd = o, d end
+            end
+            if best ~= nil then
+                local pts, len = detour(m, g, v, best, on, bd * 1.6, off)
+                if pts ~= nil then
+                    length = length + len
+                    lay(g, v, best, pts, 3)
+                    cuts = cuts + 1
+                end
+            end
+        end
+    end
+    for _, e in ipairs(g.E) do
+        if not e.dead and mine[tile_at(e.a)] and mine[tile_at(e.b)] then e.weight = 3 end   -- cobbled, the game's too
+    end
+    return length
 end
 
--- The rings: the network of loops and a note for the log, or nil and why not.
-local function rings(m, portal, rng)
-    if portal == nil or not m.pass[portal] then return nil, "no spawn portal on the mainland" end
-    -- the tile beside the portal that its biome's loop bends in to; with no open ground there the loop has no bend
-    local first = mark_goals(m, { { "multiplayer_portal", "spawnpoint_master" } }, portal)[1]
-    -- on any ground that takes a road: a loop joins nothing, so no road has to get to it from the portal
-    local g, n, bends = draw_rings(m, m.step, portal, first and first[2][1][1], rng)
-    if g == nil then return nil, "under two biomes with room for a loop" end
-    local note = string.format("%d rings, %d tiles of road", n, total(g))
-    if #bends > 0 then note = note .. ", bent in to: " .. table.concat(bends, " ") end
-    -- a loop follows its biome's edge, so the portal can stand well inside it: no road is led there
-    if road_near(raster(m, g), m.w, portal, PORTAL_NEAR) == huge then note = note .. ", none by the spawn portal" end
-    return g, note
+-- The local roads: the game's own, and a few biomes that are easy to get around: the spawn portal's first, then those
+-- with the most ground far from any road. Not the swamp, whose zones are laid out round its roads (land.lua). Returns
+-- the biomes and the tiles of new road.
+local function local_net(m, g, portal, rng)
+    local w = m.w
+    local on, d, q, k = raster(m, g), {}, {}, 1
+    for i in pairs(on) do d[i] = 0; q[#q + 1] = i end
+    while k <= #q do
+        local i = q[k]; k = k + 1
+        for _, j in ipairs({ i - 1, i + 1, i - w, i + w }) do
+            if m.pass[j] and d[j] == nil then d[j] = d[i] + 1; q[#q + 1] = j end
+        end
+    end
+    local order = local_biomes(m)
+    for _, t in ipairs(order) do
+        t.far = 0
+        for _, i in ipairs(t.tiles) do
+            if (d[i] or huge) > LOCAL_NEAR then t.far = t.far + 1 end
+        end
+        if portal and t.mine[portal] then t.far = huge end
+        t.out = #t.tiles < LOCAL_SMALL or t.marsh >= #t.tiles / 2
+    end
+    local most = LOCAL_MOST[1] + floor(rng() * (LOCAL_MOST[2] - LOCAL_MOST[1] + 1))
+    local done, length = {}, 0
+    while #done < most do
+        local pick
+        for _, t in ipairs(order) do
+            if not t.out and (pick == nil or t.far > pick.far) then pick = t end
+        end
+        if pick == nil then break end
+        pick.out = true
+        local len = local_roads(m, g, pick, portal)
+        if len ~= nil then done[#done + 1] = pick; length = length + len end
+    end
+    live(g)
+    return done, length
 end
 
 -- What must hold for a network before it takes the place of the game's: or why it doesn't.
@@ -1919,29 +1847,24 @@ function ROADS.plan(m, entities, root, lines, clutter, rng)
     ground(m, entities, root, clutter, rng)
     local style = m.style
     local portal = ((m.at["multiplayer_portal"] or m.at["spawnpoint_master"] or {}))[1]
-    if style.shape == "rings" then
-        -- none of the game's roads stay: their network is not built, and no ground is excused for having had a road
-        local len = 0
-        for _, l in ipairs(lines) do
-            for k = 2, #l[2] do len = len + sqrt((l[2][k] - l[2][k - 1]) ^ 2 + (l[3][k] - l[3][k - 1]) ^ 2) end
-        end
-        local s = { style = style, length_before = len }
-        m.was_road = {}
-        local g
-        g, s.shape = rings(m, portal, rng)
-        if g == nil then return nil, s.shape end
-        local _
+    m.was_road = ROADS.tiles(m, lines, 0)
+    local g = build(m, lines)
+    local s = { style = style, length_before = total(g), loops = 0, bends = 0, stubs = 0, mended = 0, left = 0, joined = 0, linked = 0, new = 0 }
+    local _
+    _, s.before = pieces(g)
+    if style.shape == "local" then
+        s.mended, s.left = mend(m, g)
+        local done
+        done, s.new = local_net(m, g, portal, rng)
+        if #done == 0 then return nil, "no biome with room for local roads" end
+        s.shape = string.format("the game's roads and local ones in %d biomes, %d tiles of new road", #done, s.new)
+        s.biomes = done
         _, s.after = pieces(g)
         s.length = total(g)
         local why = wrong(m, g)
         if why ~= nil then return nil, why end
         return g, s
     end
-    m.was_road = ROADS.tiles(m, lines, 0)
-    local g = build(m, lines)
-    local s = { style = style, length_before = total(g), loops = 0, bends = 0, stubs = 0, mended = 0, left = 0, joined = 0, linked = 0, new = 0 }
-    local _
-    _, s.before = pieces(g)
     if style.tidy then
         s.loops = cut_loops(g)
         s.bends = straighten(m, g)
@@ -1975,28 +1898,35 @@ function ROADS.plan(m, entities, root, lines, clutter, rng)
         if not to_portal then s.portal = portal and "had one" or "no portal"
         else s.portal = reached[1] and "led there" or "not reached" end
         for _, v in pairs(reached) do keep[v] = true end
-        -- Pieces still apart have only road-free ground between them. One road may cross it to join two of them.
-        local _, apart = pieces(g)
-        if style.cross and apart > 1 then
-            local had = {}
-            for _, e in ipairs(g.E) do had[e] = true end
-            for i, c in pairs(m.cross_step) do m.step[i] = c end
-            local n, more = join(m, g, {})
-            for i in pairs(m.cross_step) do m.step[i] = nil end
-            -- the ground of the stretches laid just now, two tiles wide on each side (a later step may move a point that far): there such ground is excused
-            m.crossed = {}
-            for _, e in ipairs(g.E) do
-                if not had[e] then
-                    local p, q = g.V[e.a], g.V[e.b]
-                    along(p.x, p.y, q.x, q.y, FINE, function(x, y)
-                        for dy = -2, 2 do
-                            for dx = -2, 2 do m.crossed[(y + dy) * m.w + x + dx] = true end
-                        end
-                        return true
-                    end)
+        -- Pieces still apart have only road-free ground between them. One road may cross it to join two of them; the
+        -- Oasis desert is tried last, together with the rest.
+        m.crossed = {}
+        s.crossings = 0
+        for _, more in ipairs(style.cross and { m.cross_step, m.desert_step } or {}) do
+            for i, c in pairs(more) do m.step[i] = c end
+            local _, apart = pieces(g)
+            if apart > 1 then
+                local had = {}
+                for _, e in ipairs(g.E) do had[e] = true end
+                local n, new = join(m, g, {})
+                -- the ground of the stretches laid just now, two tiles wide on each side (a later step may move a point that far): there such ground is excused
+                for _, e in ipairs(g.E) do
+                    if not had[e] then
+                        local p, q = g.V[e.a], g.V[e.b]
+                        along(p.x, p.y, q.x, q.y, FINE, function(x, y)
+                            for dy = -2, 2 do
+                                for dx = -2, 2 do m.crossed[(y + dy) * m.w + x + dx] = true end
+                            end
+                            return true
+                        end)
+                    end
                 end
+                if more == m.desert_step then s.desert = n end
+                s.crossings, s.joined, s.new = s.crossings + n, s.joined + n, s.new + new
             end
-            s.crossings, s.joined, s.new = n, s.joined + n, s.new + more
+        end
+        for _, more in ipairs({ m.cross_step, m.desert_step }) do
+            for i in pairs(more) do m.step[i] = nil end
         end
         s.linked, len = link_ends(m, g, keep)
         s.new = s.new + len

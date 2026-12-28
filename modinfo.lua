@@ -131,12 +131,23 @@ configuration_options = {
     {
         name = "swamp_zones",
         label = "Swamp zones",
-        hover = "Rearrange the swamp's own things: marsh trees and spiky bushes along its edges, merm houses and spider dens in groups further in, tentacles and reeds in the middle. Nothing is added or removed, and set pieces stay as they are.",
+        hover = "Rearrange the swamp's own things: marsh trees and spiky bushes along its edges, tentacles and reeds in the middle. Merm houses and spider dens stay where the game scattered them. Nothing is added or removed, and set pieces stay as they are.",
         options = {
             { description = "Yes", data = true },
             { description = "No", data = false },
         },
         default = true,
+    },
+    {
+        name = "merm_city",
+        label = "Merm city",
+        hover = "In these worlds all the merm houses of the swamp stand close together in one place, like a pig village. A swamp with fewer than 4 houses has none. Needs \"Swamp zones\".",
+        options = {
+            { description = "Never", data = 0 },
+            { description = "One world in three", data = 33 },
+            { description = "Always", data = 100 },
+        },
+        default = 33,
     },
     {
         name = "killer_bees",
@@ -165,11 +176,11 @@ configuration_options = {
     {
         name = "roads",
         label = "Roads",
-        hover = "How the world's roads are drawn. Plants standing on a road are removed, and areas the game keeps roads out of, like the Oasis desert, stay without.",
+        hover = "How the world's roads are drawn. Plants standing on a road are removed, and areas the game keeps roads out of stay without, unless a road across is the only way to join two parts of the map.",
         options = {
-            { description = "One of three", data = "mix", hover = "Each world gets one kind, picked by its seed: joined roads in 75 of 100, rings in 15, the game's own roads in 10." },
+            { description = "One of three", data = "mix", hover = "Each world gets one kind, picked by its seed: joined roads in 75 of 100, local roads in 15, the game's own roads in 10." },
             { description = "Joined", data = "joined", hover = "The game's loose roads joined up where the land allows, with a road to the spawn portal and towards each wormhole area. The main one, from the portal to the Pig King and on, is cobbled. Small loops are cut, and dead ends lead to a landmark, a sinkhole or a camp when one is near." },
-            { description = "Rings", data = "rings", hover = "A few closed loops that join nothing, each along the edge of one whole biome, past a landmark of it, with a wormhole beside most of them." },
+            { description = "Local roads", data = "local", hover = "All of the game's roads, and 3 to 5 biomes that are easy to get around: cobbled roads to every landmark, way in and far corner of them. The biome of the spawn portal is always one." },
             { description = "The game's own", data = false },
         },
         default = "mix",
