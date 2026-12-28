@@ -139,6 +139,17 @@ configuration_options = {
         default = true,
     },
     {
+        name = "killer_bees",
+        label = "Killer bees to one side",
+        hover = "The game puts the killer bee hives of the killer bee biome right at its entrance. In these worlds they are gathered in one corner of the biome instead, away from the way through, which keeps the bee hives and flowers. Nothing is added or removed.",
+        options = {
+            { description = "Never", data = 0 },
+            { description = "Half of the worlds", data = 50 },
+            { description = "Always", data = 100 },
+        },
+        default = 50,
+    },
+    {
         name = "tumbleweed_min",
         label = "Tumbleweed spawners, at least",
         hover = "The game scatters tumbleweed spawners over the Dragonfly's desert by chance, 2 to 16 a world, each keeping 4 to 7 tumbleweeds. A world with fewer than this gets more, in the same kinds of room. A world set to more, fewer or no tumbleweeds is left alone.",

@@ -3,13 +3,14 @@
 -- The save's wormholes are turned back into markers (the state land.lua sees in the game), the
 -- pass runs, and the result is checked and printed: one "PAIR" line per wormhole pair and one
 -- "NEST" line per goose nest, in tile coordinates. Exits nonzero when a check fails.
--- Options: wormhole_areas, island_wormhole, spread_nests, swamp_zones, tusk_overpopulation, tumbleweed_min, roads (as in modinfo.lua), seed,
+-- Options: wormhole_areas, island_wormhole, spread_nests, swamp_zones, killer_bees, tusk_overpopulation, tumbleweed_min, roads (as in modinfo.lua), seed,
 -- style=vanilla|joined|rings (one road style for the run, whatever the option says).
 -- tumbleweed_setting=rare|often|... is the world's own tumbleweed setting, handed to the wrapped Generate in its level.
 -- roads=mix|joined|rings|false as the option has it (mix: joined, rings or the game's own, by the seed); true stands for joined.
 -- plant=1 makes a 6x6 square of the swamp a set piece's ground (off the rooms' lists), to check
 -- that nothing in or beside it is moved. With swamp_zones on, a swamp the pass leaves as the
 -- game made it fails the run, unless swamp_left=1 says this world's swamp is one it can't do.
+-- With killer_bees=100 a world with their biome fails when they are left in place, unless bees_left=1 says so too.
 -- Roads come from the save (map.roads), served through a stand-in for WorldSim:GetRoad; the roads
 -- the pass puts in the save in their place are the ones every distance to a road is checked against.
 -- The game's scripts folder ($DST_SCRIPTS, default ~/.cache/dsttest/scripts) gives the spots the
@@ -17,13 +18,13 @@
 -- Run from the mod's folder. A save is code: it is run with no globals.
 
 local path = assert(arg[1], "usage: lua5.1 test/land_offline.lua <save file> [key=value ...]")
-local opts = { wormhole_areas = true, island_wormhole = 1, spread_nests = true, swamp_zones = true, tusk_overpopulation = 1, roads = true, debug_map = true, tumbleweed_min = 5 }
-local seed, plant, swamp_left, style, tumbleweed_setting
+local opts = { wormhole_areas = true, island_wormhole = 1, spread_nests = true, swamp_zones = true, killer_bees = 50, tusk_overpopulation = 1, roads = true, debug_map = true, tumbleweed_min = 5 }
+local seed, plant, swamp_left, bees_left, style, tumbleweed_setting
 for k = 2, #arg do
     local key, v = arg[k]:match("^([%w_]+)=(.*)$")
     assert(key, "bad option " .. arg[k])
     if key == "style" then style = v elseif key == "tumbleweed_setting" then tumbleweed_setting = v elseif key == "roads" and v ~= "true" and v ~= "false" then opts.roads = v elseif v == "true" then v = true elseif v == "false" then v = false else v = assert(tonumber(v), "bad value " .. arg[k]) end
-    if key == "seed" then seed = v elseif key == "plant" then plant = v elseif key == "swamp_left" then swamp_left = v elseif key == "style" then ROAD_STYLE = style elseif key ~= "tumbleweed_setting" then opts[key] = v end
+    if key == "seed" then seed = v elseif key == "plant" then plant = v elseif key == "swamp_left" then swamp_left = v elseif key == "bees_left" then bees_left = v elseif key == "style" then ROAD_STYLE = style elseif key ~= "tumbleweed_setting" then opts[key] = v end
 end
 
 local fh = assert(io.open(path, "rb"))
@@ -284,6 +285,23 @@ print = real_print
 assert(second == "two" and third == "three", "the wrapped Generate lost a return value")
 if forest_said() == "through" then
     for id in pairs(hooded) do no_roads[id] = nil end
+end
+-- the killer bees' corner and the way past them, when the pass made one; the rest of their biome is then any ground for a road
+local bee_corner, bee_way
+for _, l in ipairs(lines) do
+    for name, list in l:gmatch("killer bees: (their corner): (.*)") do bee_corner = list end
+    for name, list in l:gmatch("killer bees: (the way past them): (.*)") do bee_way = list end
+end
+if bee_corner then
+    local function set_of(list)
+        local set = {}
+        for x, y in list:gmatch("(%d+),(%d+)") do set[y * w + x] = true end
+        return set
+    end
+    bee_corner, bee_way = set_of(bee_corner), set_of(bee_way)
+    for _, id in ipairs(ids) do
+        if id:match("^([^:]*)") == "Killer bees!" then no_roads[id] = nil end
+    end
 end
 -- from here on `roads` are the saved ones
 roads = {}
@@ -947,6 +965,83 @@ do
         print(string.format("SWAMP %d tiles, %d way tiles; moved %d of %d; trees and bushes in the edge zone %d of %d; nearest to border or way: tentacle %.1f, merm house %.1f, spider den %.1f tiles; depth (median) trees %d, tentacles %d, reeds %d; reeds with a tentacle within 3 tiles %d of %d; merm house to nearest den %.1f",
             n_swamp, #way, #moved, #swamp_before, at_edge, #plants, least.tentacle, least.mermhouse, least.spiderden,
             median(plants), median(of.tentacle), median(of.reeds), guarded, #of.reeds, rivals))
+    end
+end
+
+-- The killer bees' corner: where the hives stand now, against the ways into their biome worked out here from the
+-- rooms (not with the pass's sides), and what else moved.
+do
+    local said, left
+    for _, l in ipairs(lines) do
+        said = said or l:match("killer bees: on one side")
+        left = left or l:match("killer bees: left as the game made them %((.*)%)")
+    end
+    local biome, hives, moved_any = {}, 0, 0
+    for i, id in pairs(room_of) do if id:match("^([^:]*)") == "Killer bees!" then biome[i] = true end end
+    for e, from in pairs(stood) do
+        if (from[1] == "wasphive" or from[1] == "beehive") and (e.x ~= from[2] or e.z ~= from[3]) then moved_any = moved_any + 1 end
+    end
+    if not said then
+        check(moved_any == 0, "%d bee hives moved, and the pass said nothing of it", moved_any)
+        if opts.killer_bees >= 100 then
+            print("BEES left: " .. tostring(left))
+            check(next(biome) == nil or bees_left, "the killer bees were left where they are")
+        end
+    else
+        check(opts.killer_bees > 0, "the killer bees moved with the option off")
+        local gate = {}   -- the biome's tiles that touch other land, but for a stray tile of another room
+        for i in pairs(biome) do
+            for _, j in ipairs({ i - 1, i + 1, i - w, i + w }) do
+                if room_of[j] and not biome[j] then gate[#gate + 1] = i; break end
+            end
+        end
+        local function near(x, y, list)
+            local best = math.huge
+            for _, i in ipairs(list) do best = math.min(best, math.sqrt((i % w - x) ^ 2 + (math.floor(i / w) - y) ^ 2)) end
+            return best
+        end
+        local way = {}
+        for i in pairs(bee_way) do way[#way + 1] = i end
+        local at, to_gate, to_way, to_road, strays, apart, n_at = {}, math.huge, math.huge, math.huge, 0, math.huge, {}
+        local corner_yellow, valley_yellow = 0, 0
+        for e, from in pairs(stood) do
+            local x, y = tile_of(e)
+            local i = y * w + x
+            local fx, fy = math.floor(from[2] / 4 + w / 2 + 0.5), math.floor(from[3] / 4 + h / 2 + 0.5)
+            local did = e.x ~= from[2] or e.z ~= from[3]
+            if from[1] == "wasphive" and biome[fy * w + fx] then
+                hives = hives + 1
+                if bee_corner[i] then
+                    at[#at + 1] = { x, y }
+                    to_gate, to_way, to_road = math.min(to_gate, near(x, y, gate)), math.min(to_way, near(x, y, way)), math.min(to_road, road_dist(x, y))
+                    check(is_land(tiles[i]) and biome[i], "killer bee hive at %d,%d is not in its biome", x, y)
+                else
+                    strays = strays + 1
+                    check(not did, "killer bee hive moved to %d,%d, out of the corner", x, y)
+                end
+                if did then check(math.abs(e.x / 4 + w / 2 - x) <= 0.2526 and math.abs(e.z / 4 + h / 2 - y) <= 0.2526, "killer bee hive off its tile's centre at %d,%d", x, y) end
+            elseif from[1] == "wasphive" then
+                check(not did, "a killer bee hive of another biome moved from %d,%d", fx, fy)
+            elseif from[1] == "beehive" then
+                if did then check(biome[fy * w + fx] and not bee_corner[i], "bee hive moved from %d,%d to %d,%d", fx, fy, x, y) end
+                if bee_corner[i] then corner_yellow = corner_yellow + 1 elseif biome[i] then valley_yellow = valley_yellow + 1 end
+            end
+            if did and from[1] == "wasphive" or from[1] ~= "wasphive" then n_at[i] = (n_at[i] or 0) + 1 end
+        end
+        for a = 1, #at do
+            check((n_at[at[a][2] * w + at[a][1]] or 0) <= 1, "killer bee hive on a tile with another thing at %d,%d", at[a][1], at[a][2])
+            for b = 1, a - 1 do apart = math.min(apart, math.sqrt((at[a][1] - at[b][1]) ^ 2 + (at[a][2] - at[b][2]) ^ 2)) end
+        end
+        check(#at > 0 and strays <= hives / 10, "%d of %d killer bee hives are not in the corner", strays, hives)
+        check(to_way >= 4, "a killer bee hive %.1f tiles from the way past them", to_way)
+        check(to_road >= 2.5, "a killer bee hive %.1f tiles from a road", to_road)
+        for k, r in ipairs(roads) do
+            for j = 1, #r[2] do
+                check(not bee_corner[math.floor(r[3][j] + 0.5) * w + math.floor(r[2][j] + 0.5)], "road %d goes into the killer bees' corner", k)
+            end
+        end
+        print(string.format("BEES %d hives, %d in the corner, %d not; nearest to a way in %.1f, to the way past %.1f, to a road %.1f; bee hives in the corner %d, in the rest %d; hives %.1f apart",
+            hives, #at, strays, to_gate, to_way, to_road, corner_yellow, valley_yellow, apart))
     end
 end
 
