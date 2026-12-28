@@ -30,12 +30,13 @@
 --
 -- The swamp's zones: the game scatters the swamp's things evenly over all of it, so the edge of
 -- a swamp is as deadly as its middle and there is no reason to go deeper. The same things are
--- put in three zones instead: marsh trees and spiky bushes along the edges, merm houses and
--- spider dens in groups beside each other further in, tentacles and reeds in the middle. A
--- swamp that is the way from one part of the mainland to another also gets trees and bushes
--- along the way through, and its tentacles keep off it. Nothing is added or taken away, and
--- set pieces in the swamp are left as they are. This runs before the wormholes and nests, so
--- they are planned around where the tentacles, merms and spiders end up.
+-- put in three zones instead: marsh trees and spiky bushes along the edges, tentacles and reeds
+-- in the middle, a mix between. A swamp that is the way from one part of the mainland to another
+-- also gets trees and bushes along the way through, and its tentacles keep off it. Merm houses
+-- and spider dens stay where the game scattered them, but in some worlds (by the seed) the merm
+-- houses all stand close together, a merm city. Nothing is added or taken away, and set pieces in
+-- the swamp are left as they are. This runs before the wormholes and nests, so they are planned
+-- around where the tentacles, merms and spiders end up.
 --
 -- The killer bees: the game always puts the field of killer bee hives of the biome "Killer bees!" at
 -- the way in, so whoever goes through walks between them. In half of the worlds (by the seed) the
@@ -54,6 +55,7 @@ local WORMHOLES = GetModConfigData("wormhole_areas")
 local ISLAND = GetModConfigData("island_wormhole") or 0   -- 0 never, 1 one world in 100, 100 always
 local NESTS = GetModConfigData("spread_nests")
 local SWAMP = GetModConfigData("swamp_zones")
+local MERMS = GetModConfigData("merm_city") or 0       -- worlds in 100 whose swamp has its merm houses in one place
 local BEES = GetModConfigData("killer_bees") or 0      -- worlds in 100 with the killer bees on one side of their biome
 local TUSKS = GetModConfigData("tusk_overpopulation") or 0   -- 0 never, 1 one world in 100, 100 always
 local DEBUG = GetModConfigData("debug_map")
@@ -74,8 +76,9 @@ modimport("roads.lua")
 -- How the roads are rewritten, one of ROADS.STYLES (roads.lua): the option names one, or "mix", which
 -- gives each world one of ROAD_MIX by its seed, with these chances in 100. A file that sets a world's
 -- theme can set ROAD_STYLE before this one is loaded, and then that one counts.
-local ROAD_MIX = { { "joined", 75 }, { "rings", 15 }, { "vanilla", 10 } }
+local ROAD_MIX = { { "joined", 75 }, { "local", 15 }, { "vanilla", 10 } }
 local STYLE = ROAD_STYLE or (type(ROAD) == "string" and ROAD ~= "mix" and ROAD) or "joined"
+if STYLE == "rings" then STYLE = "local" end   -- a world set up before the local roads took the rings' place
 
 local AREAS = 4
 -- walking tiles between two area centres; the next value is tried when four don't fit. An end
@@ -146,31 +149,35 @@ local BEE = {
 }
 local SWAMP_TASK = "Squeltch"   -- the swamp is this task (map/tasks/forest.lua); its rooms are all marsh turf
 -- what is rearranged: everything else in the swamp stays where it is
-local SWAMP_THINGS = { "marsh_tree", "marsh_bush", "tentacle", "reeds", "pond_mos", "mermhouse", "spiderden" }
+local SWAMP_THINGS = { "marsh_tree", "marsh_bush", "tentacle", "reeds", "pond_mos" }
+-- (the merm houses too in a world with a merm city; else they and the spider dens stand where the game put them)
 -- what marks a set piece when it stands off its tile's centre: those, and the pond of a rotted base
 local SWAMP_SET = { "marsh_tree", "marsh_bush", "tentacle", "reeds", "pond_mos", "mermhouse", "spiderden", "pond" }
 local SWAMP_MIN = 600      -- tiles: a smaller swamp is left as the game made it
 local ZONE_EDGE = 0.38     -- share of the swamp's tiles in the edge zone, counted from its border inwards,
 local ZONE_MIDDLE = 0.30   -- and in the middle zone; the rest is the centre
-local EDGE_DEEP = 3        -- walking tiles: the edge zone is at least this deep, so a tentacle (reach 1 tile), a merm
-                           -- house or a spider den is never nearer than this to the swamp's border or the way through,
+local EDGE_DEEP = 3        -- walking tiles: the edge zone is at least this deep, so a tentacle put down here (reach
+                           -- 1 tile) is never nearer than this to the swamp's border or the way through,
 local MIDDLE_DEEP = 2      -- and the middle zone this deep
 local ZONE_FUZZ = 2        -- tiles: a zone's border is a band this wide on each side of its line, where a tile falls
                            -- to either zone by chance, the likelier the nearer. The first EDGE_DEEP tiles stay edge.
 local SIDE_REACH = 30      -- walking tiles outside the swamp: ways in this near each other are one side of it
 local SIDE_MIN = 3         -- tiles: a narrower way in is not counted,
 local SIDE_LAND = 100      -- nor one from less land than this (other turf inside the swamp, under a set piece)
-local WAY_GAP = 6          -- walking tiles from the way through to a merm house or a spider den
+local WAY_GAP = 6          -- walking tiles from the way through to a merm city
 local SET_PIECE_KEEP = 2   -- tiles around a set piece's marsh tree, tentacle and the like, and
 local GROUND_KEEP = 1      -- around a set piece's bare ground: nothing there is moved, nothing is moved there
-local BIG_GAP = 3          -- tiles between two of: ponds, merm houses, spider dens
+local BIG_GAP = 3          -- tiles from a pond put down here to a pond, a merm house or a spider den
 local EDGE_SHARE = 0.8     -- of the marsh trees and of the spiky bushes: this share stands in the edge zone
 local CENTRE_SHARE = 0.75  -- of the tentacles: this share stands in the centre, the rest in the middle zone
-local MERM_GROUP = 4       -- merm houses in one group,
-local SPIDER_GROUP = 3     -- spider dens in one
-local RIVALS = { 6, 9 }    -- tiles between a merm group and the spider group beside it
-local GROUP_ROOM = { 40, 20, 1 }   -- a group's centre has this many free tiles among the 81 around it: the first that can be had
-local GROUP_REACH = 3      -- tiles from a group's centre to a house or den of it
+local CITY = {             -- the merm city: every merm house of the swamp in one place
+    LEAST = 4,             -- houses: a swamp with fewer has none
+    GAP = 2.5,             -- tiles between two houses, at least
+    WANDER = 1.5,          -- tiles a house may be further out than the nearest spot to the middle, by chance
+    REACH = { 6, 9, 13 },  -- tiles from its middle to a house, at most: the first that holds them all
+    CALM = 3,              -- tiles round a house without a tentacle or a pond of the game's or the mod's
+    DENS = 5,              -- and tiles round one without a spider den, when it can be had
+}
 local REED_BED = 3         -- the reeds stand on the deepest tiles of the centre, this many tiles to each reed
 
 -- what a spot may be cleared of: plants and loose things that grow or lie everywhere. Anything
@@ -207,11 +214,8 @@ local LANDMARKS = { { "pigking" }, { "oasislake" }, { "antlion_spawner" }, { "mo
 
 -- where a road's loose end may lead: the landmarks, and these
 local PLACES = { "cave_entrance", "pighouse", "walrus_camp", "gravestone" }
--- what a loop of the rings bends in to, the first of these that stands in its biome
-local BENDS = { { "pigking" }, { "beequeenhive" }, { "statueglommer" }, { "dragonfly_spawner" }, { "critterlab" }, { "moonbase" },
-    { "junk_pile_big" }, { "charlie_stage_post" }, { "statueharp_hedgespawner" }, { "resurrectionstone" } }
 
-local LOOP_NEAR = 7        -- tiles: a loop of the rings with a wormhole this near has one beside it
+local LOCAL_WORM = 7       -- tiles: a biome with local roads and a wormhole this near one of them has one beside its roads
 
 local LINKS = { { 1, 2 }, { 1, 3 }, { 1, 4 }, { 2, 3 }, { 2, 4 }, { 3, 4 } }
 
@@ -695,7 +699,8 @@ end
 -- the others along a road when one joins them, else the shortest walk. The shallowest ZONE_EDGE
 -- of the tiles are the edge zone, the next ZONE_MIDDLE the middle zone, the rest the centre.
 -- Nothing is put on a road or within ROAD_CLEAR of one, whatever the zone.
-local function plan_swamp(m, entities, rng)
+-- city: gather the merm houses in one place.
+local function plan_swamp(m, entities, rng, city)
     if m.listed == nil then return nil, "its rooms could not be read" end
     local w, N = m.w, m.N
     local MARSH = G.WORLD_TILES.MARSH
@@ -796,7 +801,10 @@ local function plan_swamp(m, entities, rng)
     -- what moves: the swamp's things on its own tiles, not part of a set piece (a thing with a
     -- name or a scenario is one too)
     local movers, moving, left = {}, {}, 0
-    for _, p in ipairs(SWAMP_THINGS) do
+    local things = { "mermhouse" }
+    if not city then things = {} end
+    for _, p in ipairs(SWAMP_THINGS) do things[#things + 1] = p end
+    for _, p in ipairs(things) do
         local list = {}
         for _, e in ipairs(type(entities[p]) == "table" and entities[p] or {}) do
             local i = type(e) == "table" and e.x and e.z and tile_of(e) or nil
@@ -863,114 +871,75 @@ local function plan_swamp(m, entities, rng)
         return true
     end
 
-    -- Merm houses and spider dens: groups, each around a centre in the middle zone and off the
-    -- way through. The centres are spread over the zone; where there is a group of each kind,
-    -- the two stand side by side. A group reaches into the centre zone: the middle zone alone
-    -- can be a ring two tiles wide.
-    local merms, dens = movers.mermhouse, movers.spiderden
-    local nm, ns = math.ceil(#merms / MERM_GROUP), math.ceil(#dens / SPIDER_GROUP)
-    local near_way = #way_list > 0 and walk(m, way_list, WAY_GAP, sw) or {}
-    local home, is_home, middle = {}, {}, {}   -- where a house or den may stand; those of the middle zone
-    for z = 2, 3 do
-        for _, i in ipairs(free[z]) do
-            if near_way[i] == nil then
-                home[#home + 1] = i
-                is_home[i] = true
-                if z == 2 then middle[#middle + 1] = i end
+    -- The merm city. Its middle is the free tile off the way through and the edge zone with the most room round it,
+    -- away from the dens; the houses stand round it, no two nearer than GAP.
+    local calm = {}
+    if city then
+        local houses = movers.mermhouse
+        if #houses < CITY.LEAST then return nil, string.format("a merm city needs %d houses, it has %d", CITY.LEAST, #houses) end
+        local near_way = #way_list > 0 and walk(m, way_list, WAY_GAP, sw) or {}
+        local home, is_home = {}, {}
+        for z = 2, 3 do
+            for _, i in ipairs(free[z]) do
+                if near_way[i] == nil and off_big(i) then home[#home + 1] = i; is_home[i] = true end
             end
         end
-    end
-    if #middle == 0 then middle = home end
-    -- a centre has room around it: GROUP_ROOM of the 81 tiles around it are free
-    local roomy = {}
-    for _, need in ipairs(GROUP_ROOM) do
-        for _, i in ipairs(middle) do
-            local n = 0
-            for dy = -4, 4 do
-                for dx = -4, 4 do
-                    if is_home[i + dy * w + dx] then n = n + 1 end
-                end
-            end
-            if n >= need then roomy[#roomy + 1] = i end
+        local dens = {}
+        for _, e in ipairs(entities.spiderden or {}) do
+            local i = tile_of(e)
+            if i ~= nil and sw[i] then dens[#dens + 1] = i end
         end
-        if #roomy > 0 then break end
-    end
-    local places = {}
-    if math.max(nm, ns) > 0 then
-        if #roomy == 0 then return nil, "no room for its merm houses and spider dens" end
-        places[1] = roomy[rng(#roomy)]
-        while #places < math.max(nm, ns) do
-            local best, bd
-            for _, i in ipairs(roomy) do
-                local near = math.huge
-                for _, p in ipairs(places) do near = math.min(near, dist2(m, i, p)) end
-                if bd == nil or near > bd then best, bd = i, near end
-            end
-            places[#places + 1] = best
-        end
-    end
-    local merm_at, den_at = {}, {}
-    for k = 1, nm do merm_at[k] = places[k] end
-    for k = 1, ns do den_at[k] = places[k] end
-    -- each one on a free tile around its group's centre that keeps BIG_GAP from the others, or
-    -- on the nearest that does when there is none within reach
-    local function settle(list, centres)
-        for k, e in ipairs(list) do
-            local c = centres[(k - 1) % #centres + 1]
-            local pick
-            local near = {}
+        local spots
+        for _, reach in ipairs(CITY.REACH) do
+            local middle, most
             for _, i in ipairs(home) do
-                if not used[i] and dist2(m, i, c) <= GROUP_REACH * GROUP_REACH and off_big(i) then near[#near + 1] = i end
-            end
-            if #near > 0 then
-                pick = near[rng(#near)]
-            else
-                local bd
-                for _, i in ipairs(home) do
-                    local d = dist2(m, i, c)
-                    if not used[i] and (bd == nil or d < bd) and off_big(i) then pick, bd = i, d end
-                end
-            end
-            if pick == nil then return false end
-            put(e, pick)
-            big[#big + 1] = pick
-        end
-        return true
-    end
-    if not settle(merms, merm_at) then return nil, "no room for its merm houses and spider dens" end
-    -- A spider group stands beside a merm group: its centre is a tile at that distance with the
-    -- most free tiles in reach now that the houses stand. Their gap, a road or the swamp's edge
-    -- can leave the tiles beside a merm group room for one den only, and the group's other dens
-    -- would then go wherever the nearest room is. So the spider groups take the merm groups
-    -- with the most room beside them.
-    local beside = {}
-    for k = 1, nm do
-        local best, most = {}, -1
-        for _, i in ipairs(home) do
-            local d = dist2(m, i, places[k])
-            if d >= RIVALS[1] * RIVALS[1] and d <= RIVALS[2] * RIVALS[2] then
                 local n = 0
-                for dy = -GROUP_REACH, GROUP_REACH do
-                    for dx = -GROUP_REACH, GROUP_REACH do
-                        local j = i + dy * w + dx
-                        if dx * dx + dy * dy <= GROUP_REACH * GROUP_REACH and is_home[j] and not used[j] and off_big(j) then n = n + 1 end
+                for dy = -reach, reach do
+                    for dx = -reach, reach do
+                        if dx * dx + dy * dy <= reach * reach and is_home[i + dy * w + dx] then n = n + 1 end
                     end
                 end
-                if n > most then best, most = {}, n end
-                if n == most then best[#best + 1] = i end
+                for _, d in ipairs(dens) do
+                    if dist2(m, i, d) < (reach + CITY.DENS) ^ 2 then n = n - 25 end
+                end
+                if most == nil or n > most then middle, most = i, n end
+            end
+            local list, order = {}, {}
+            for _, i in ipairs(home) do
+                local d = math.sqrt(dist2(m, i, middle))
+                if d <= reach then list[#list + 1] = i; order[i] = d + rng() * CITY.WANDER end
+            end
+            table.sort(list, function(a, b)
+                if order[a] ~= order[b] then return order[a] < order[b] end
+                return a < b
+            end)
+            spots = {}
+            for _, i in ipairs(list) do
+                local ok = #spots < #houses
+                for _, o in ipairs(spots) do ok = ok and dist2(m, i, o) >= CITY.GAP * CITY.GAP end
+                if ok then spots[#spots + 1] = i end
+            end
+            if #spots == #houses then break end
+        end
+        if spots == nil or #spots < #houses then return nil, "no room for a merm city" end
+        for k, e in ipairs(houses) do
+            put(e, spots[k])
+            big[#big + 1] = spots[k]
+            for dy = -CITY.CALM, CITY.CALM do
+                for dx = -CITY.CALM, CITY.CALM do
+                    if dx * dx + dy * dy <= CITY.CALM * CITY.CALM then calm[spots[k] + dy * w + dx] = true end
+                end
             end
         end
-        beside[k] = { best = best, most = most, k = k }
+        -- nothing else that moves goes between the houses
+        for z = 2, 3 do
+            local rest = {}
+            for _, i in ipairs(free[z]) do
+                if not calm[i] then rest[#rest + 1] = i end
+            end
+            free[z] = rest
+        end
     end
-    table.sort(beside, function(a, b)
-        if a.most ~= b.most then return a.most > b.most end
-        return a.k < b.k
-    end)
-    for k = 1, math.min(nm, ns) do
-        local best = beside[k].best
-        den_at[k] = #best > 0 and best[rng(#best)] or places[beside[k].k]   -- no tile at that distance: among the houses
-    end
-    if not settle(dens, den_at) then return nil, "no room for its merm houses and spider dens" end
 
     -- ponds: half in the centre, half in the middle zone
     for k, e in ipairs(movers.pond_mos) do
@@ -1071,10 +1040,10 @@ local function plan_swamp(m, entities, rng)
         if z ~= (d < t1 and 1 or d < t2 and 2 or 3) then crossed = crossed + 1 end
     end
     local counts = {}
-    for _, p in ipairs(SWAMP_THINGS) do counts[#counts + 1] = string.format("%d %s", #movers[p], p) end
+    for _, p in ipairs(things) do counts[#counts + 1] = string.format("%d %s", #movers[p], p) end
     return moves, {
         tiles = #tiles, sides = #wide, sizes = sizes, crossed = crossed, t1 = t1 / 2, t2 = t2 / 2, deepest = vals[#vals] / 2,
-        counts = table.concat(counts, ", "), groups = { nm, ns }, ground = sw, left = left, bare = bare, loose = loose, way = way_list,
+        counts = table.concat(counts, ", "), city = city and #movers.mermhouse, ground = sw, left = left, bare = bare, loose = loose, way = way_list,
     }
 end
 
@@ -1490,22 +1459,22 @@ local function choose_centres(m, apart)
     return centres, away
 end
 
--- The rings: of the spots a rule leaves, those beside a loop that has no wormhole yet, when there are any.
+-- The local roads: of the spots a rule leaves, those beside the roads of a biome that has them and no wormhole yet, when there are any.
 -- Nothing in the other road styles.
-local function by_loop(m, spots, of)
-    if m.loops == nil then return spots end
+local function by_local(m, spots, of)
+    if m.locals == nil then return spots end
     local sub = {}
     for _, s in ipairs(spots) do
-        for k, near in ipairs(m.loops) do
-            if near[of and s[of] or s] and not m.looped[k] then sub[#sub + 1] = s; break end
+        for k, near in ipairs(m.locals) do
+            if near[of and s[of] or s] and not m.local_has[k] then sub[#sub + 1] = s; break end
         end
     end
     return #sub > 0 and sub or spots
 end
-local function has_loop(m)   -- after an end was picked or moved: the loops that have one
-    m.looped = {}
-    for k, near in ipairs(m.loops or {}) do
-        for _, i in ipairs(m.cleared) do m.looped[k] = m.looped[k] or near[i] end
+local function has_local(m)   -- after an end was picked or moved: the biomes with local roads that have one
+    m.local_has = {}
+    for k, near in ipairs(m.locals or {}) do
+        for _, i in ipairs(m.cleared) do m.local_has[k] = m.local_has[k] or near[i] end
     end
 end
 
@@ -1579,7 +1548,7 @@ local function choose_ends(m, rng, centre, from, ends_all)
                     end
                 end
                 if #sub > 0 then
-                    sub = by_loop(m, sub)
+                    sub = by_local(m, sub)
                     return sub[rng(#sub)]
                 end
             end
@@ -1599,7 +1568,7 @@ local function choose_ends(m, rng, centre, from, ends_all)
         mine[k] = pick
         ends_all[#ends_all + 1] = pick
         take(m, pick)
-        has_loop(m)
+        has_local(m)
     end
 
     -- all three in one biome all the same: the outermost goes to the nearest other biome
@@ -1641,7 +1610,7 @@ local function choose_ends(m, rng, centre, from, ends_all)
             end)
             local close = {}
             for k = 1, math.min(#pool, OTHER_POOL) do close[k] = pool[k] end
-            close = by_loop(m, close, 1)
+            close = by_local(m, close, 1)
             local new = close[rng(#close)][1]
             mine[far] = new
             for k, e in ipairs(ends_all) do
@@ -1651,7 +1620,7 @@ local function choose_ends(m, rng, centre, from, ends_all)
                 if e == old then table.remove(m.cleared, k); break end
             end
             take(m, new)
-            has_loop(m)
+            has_local(m)
         else
             m.notes[#m.notes + 1] = string.format("wormhole areas: the area around %s keeps its three wormholes in one biome (no other within reach)", where(m, centre))
         end
@@ -1659,18 +1628,18 @@ local function choose_ends(m, rng, centre, from, ends_all)
     return mine
 end
 
--- The rings: a loop of road still without a wormhole gets one from an area near it: an end that stands by no
--- loop, or by one that has another, moves beside it. Never the area's nearest end, and the new spot keeps the rules
+-- The local roads: a biome with them and still without a wormhole by one gets one from an area near it: an end that
+-- stands by none, or in such a biome that has another, moves beside them. Never the area's nearest end, and the new spot keeps the rules
 -- of the others: safe ground 3 tiles inland, away from every other end, and not all three ends in one biome.
-local function visit_loops(m, rng, away, ends, ends_all)
-    for k, near in ipairs(m.loops or {}) do
-        if not m.looped[k] then
+local function visit_locals(m, rng, away, ends, ends_all)
+    for k, near in ipairs(m.locals or {}) do
+        if not m.local_has[k] then
             local list = {}
             for a = 1, AREAS do
                 for j = 2, 3 do
                     local old = ends[a][j]
-                    local alone = {}   -- the loops that have no other: the new spot must be beside them too
-                    for _, other in ipairs(m.loops) do
+                    local alone = {}   -- the biomes that have no other: the new spot must be beside their roads too
+                    for _, other in ipairs(m.locals) do
                         local held = 0
                         for _, e in ipairs(ends_all) do held = held + (other[e] and 1 or 0) end
                         if other[old] and held < 2 then alone[#alone + 1] = other end
@@ -1711,7 +1680,7 @@ local function visit_loops(m, rng, away, ends, ends_all)
                     if e == old then table.remove(m.cleared, n); break end
                 end
                 take(m, new[1])
-                has_loop(m)
+                has_local(m)
             end
         end
     end
@@ -1853,7 +1822,7 @@ local function plan_wormholes(m, rng)
         local failed
         ends_all = {}
         m.taken, m.cleared, m.notes = {}, {}, {}
-        has_loop(m)
+        has_local(m)
         for a = 1, AREAS do
             ends[a] = choose_ends(m, rng, centres[a], away[a], ends_all)
             if ends[a] == nil then failed = centres[a]; break end
@@ -1872,7 +1841,7 @@ local function plan_wormholes(m, rng)
         if try < RETRIES then log("wormhole areas: %s, choosing again", why) end
     end
     if ends == nil then return nil, why end
-    visit_loops(m, rng, away, ends, ends_all)
+    visit_locals(m, rng, away, ends, ends_all)
     for _, note in ipairs(m.notes) do log("%s", note) end
     m.areas = ends
     local area_of = {}
@@ -1925,11 +1894,11 @@ local function plan_wormholes(m, rng)
         log("island wormhole: pair %s now leads to %s at %s", string.char(64 + pair), name, where(m, spot))
     end
 
-    if m.loops ~= nil then
-        has_loop(m)
+    if m.locals ~= nil then
+        has_local(m)
         local n = 0
-        for k = 1, #m.loops do n = n + (m.looped[k] and 1 or 0) end
-        log("wormhole areas: %d of the %d loops of road have a wormhole beside them", n, #m.loops)
+        for k = 1, #m.locals do n = n + (m.local_has[k] and 1 or 0) end
+        log("wormhole areas: %d of the %d biomes with local roads have a wormhole beside one", n, #m.locals)
     end
     for k, p in ipairs(pairs_) do
         log("wormhole pair %s, areas %d and %d: %s <-> %s", string.char(64 + k), area_of[p[1]], area_of[p[2]], where(m, p[1]), where(m, p[2]))
@@ -2191,7 +2160,7 @@ local function join_roads(m, root, entities, lines, rng)
                 and string.format("lies between %d sides of the land: the roads take it as any ground", sides)
                 or "is an edge of the land: it stays road-free")
         end
-        m.places, m.bends = tiles_of(m, PLACES), BENDS
+        m.places = tiles_of(m, PLACES)
         for _, group in ipairs(LANDMARKS) do
             for _, i in ipairs(tiles_of(m, group)) do m.places[#m.places + 1] = i end
         end
@@ -2211,17 +2180,20 @@ local function join_roads(m, root, entities, lines, rng)
         log("roads: style %s: %s; %d pieces, %d tiles of road before, %d now", STYLE, s.shape, s.after, s.length_before, s.length)
         mark_roads(m, new)
         new_roads, new_saved = new, saved
-        m.loops = {}
-        for k, l in ipairs(new) do
+        m.locals = {}
+        local on = ROADS.tiles(m, new, 0)
+        for k, t in ipairs(s.biomes) do
             local near = {}
-            for i in pairs(ROADS.tiles(m, { l }, 0)) do
-                for dy = -LOOP_NEAR, LOOP_NEAR do
-                    for dx = -LOOP_NEAR, LOOP_NEAR do
-                        if dx * dx + dy * dy <= LOOP_NEAR * LOOP_NEAR then near[i + dy * m.w + dx] = true end
+            for i in pairs(on) do
+                if t.mine[i] then
+                    for dy = -LOCAL_WORM, LOCAL_WORM do
+                        for dx = -LOCAL_WORM, LOCAL_WORM do
+                            if dx * dx + dy * dy <= LOCAL_WORM * LOCAL_WORM then near[i + dy * m.w + dx] = true end
+                        end
                     end
                 end
             end
-            m.loops[k] = near
+            m.locals[k] = near
         end
         return g
     end
@@ -2230,7 +2202,7 @@ local function join_roads(m, root, entities, lines, rng)
     if s.after > 1 then log("roads: %d pieces stay apart: between them is no land but what the game keeps roads out of, or no room for a road", s.after) end
     log("roads: led around %d things that stay, %d stretches left over them; spawn portal: %s; %s%d tiles of road before, %d after",
         s.mended, s.left, s.portal or "-", s.stone and "Moon Stone: " .. s.stone .. "; " or "", s.length_before, s.length)
-    if (s.crossings or 0) > 0 then log("roads: %d of the new stretches cross ground the game keeps roads out of, to join pieces nothing else could", s.crossings) end
+    if (s.crossings or 0) > 0 then log("roads: %d of the new stretches cross ground the game keeps roads out of, to join pieces nothing else could%s", s.crossings, (s.desert or 0) > 0 and "; the Oasis desert is among it" or "") end
     if s.led then log("roads: %d loose ends that led nowhere go on to a place, %d short ones taken out", s.led, s.gone) end
     if main then log("%s", main) end
     mark_roads(m, new)
@@ -2419,6 +2391,7 @@ local function land_pass(root, entities, width, height)
     -- (the thousandths of a draw: two streams' first draws differ by a fixed step, so the whole of it would tie the
     -- bees' place to the kind of roads)
     local do_bees = BEES > 0 and make_rng(seed + 67867967)() * 1000 % 1 * 100 < BEES
+    local do_city = SWAMP and MERMS > 0 and make_rng(seed + 49979687)() * 1000 % 1 * 100 < MERMS
     if not (do_wormholes or do_nests or SWAMP or do_roads or do_tumble or TUSKS > 0 or do_bees) then return end
 
     local t0 = G.os and G.os.clock and G.os.clock() or nil
@@ -2435,7 +2408,7 @@ local function land_pass(root, entities, width, height)
     if m.main == 0 then return end
     local lines = read_roads(m)
     read_biomes(m, root)
-    log("options: wormhole_areas=%s island_wormhole=%s spread_nests=%s swamp_zones=%s killer_bees=%s tusk_overpopulation=%s tumbleweed_min=%s roads=%s; %d road points, %s", tostring(WORMHOLES), tostring(ISLAND), tostring(NESTS), tostring(SWAMP), tostring(BEES), tostring(TUSKS), tostring(TUMBLE), ROAD and STYLE or "false", m.road_points, m.biome_note)
+    log("options: wormhole_areas=%s island_wormhole=%s spread_nests=%s swamp_zones=%s merm_city=%s killer_bees=%s tusk_overpopulation=%s tumbleweed_min=%s roads=%s; %d road points, %s", tostring(WORMHOLES), tostring(ISLAND), tostring(NESTS), tostring(SWAMP), tostring(MERMS), tostring(BEES), tostring(TUSKS), tostring(TUMBLE), ROAD and STYLE or "false", m.road_points, m.biome_note)
 
     -- The killer bees before the roads: with their hives in a corner a road may go through the biome.
     if do_bees and not m.roads_read then
@@ -2503,10 +2476,15 @@ local function land_pass(root, entities, width, height)
     if SWAMP and not m.roads_read then
         log("swamp: left as the game made it (its roads could not be read)")
     elseif SWAMP then
-        local rng = make_rng(seed + 104729)
         -- the plan, every new position and every line for the log, before a record changes
         local ok, moves, info, said = G.pcall(function()
-            local moves, info = plan_swamp(m, entities, rng)
+            local rng = make_rng(seed + 104729)
+            local moves, info = plan_swamp(m, entities, rng, do_city)
+            local no_city
+            if moves == nil and do_city then
+                no_city, rng = info, make_rng(seed + 104729)
+                moves, info = plan_swamp(m, entities, rng, false)
+            end
             if moves == nil then return nil, info end
             for _, mv in ipairs(moves) do
                 -- within a tile as the game puts a room's things: up to 1 unit off its centre
@@ -2519,13 +2497,14 @@ local function land_pass(root, entities, width, height)
                     info.tiles, info.sides >= 2 and string.format("a way through between %d sides", info.sides)
                         or info.sides == 1 and "a dead end with one side to the land" or "no way in from the land",
                     info.sizes[1], info.t1, info.sizes[2], info.t2, info.sizes[3], info.deepest, info.crossed),
-                string.format("swamp: rearranged %d things (%s; %d merm groups, %d spider groups); %d in or beside set pieces left alone",
-                    #moves, info.counts, info.groups[1], info.groups[2], info.left),
+                string.format("swamp: rearranged %d things (%s); %d in or beside set pieces left alone", #moves, info.counts, info.left),
+                info.city and string.format("swamp: a merm city of %d houses", info.city)
+                    or "swamp: merm houses and spider dens left where the game put them" .. (no_city and " (" .. no_city .. ")" or ""),
             }
             if DEBUG then
                 local list = {}
                 for _, i in ipairs(info.way) do list[#list + 1] = (i % m.w) .. "," .. math.floor(i / m.w) end
-                lines[3] = string.format("swamp: set pieces: %d bare tiles off the rooms' lists, %d of its things off their tile's centre; the way through: %s",
+                lines[4] = string.format("swamp: set pieces: %d bare tiles off the rooms' lists, %d of its things off their tile's centre; the way through: %s",
                     info.bare, info.loose, table.concat(list, " "))
             end
             return moves, info, lines
